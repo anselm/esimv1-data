@@ -5,6 +5,9 @@ reference tables, records of events. It exists so that a simulation of a place c
 Sausalito" and get a file with a fixed address, a stated source, stated terms and a checksum, where today each
 scenario fetches, cuts and stores its own copy.
 
+A public store built with this tool is at <https://data.earthlight.cloud/>: the catalogue page, the STAC root at
+`/catalog.json`, and a 3D view of each buildings product. The address is meant to stay; what serves it may change.
+
 It was written for the [esimv1](https://github.com/anselm/esimv1) simulator and does not depend on it. Anyone can
 run it to keep a store of their own.
 

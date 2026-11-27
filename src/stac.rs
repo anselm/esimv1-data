@@ -199,6 +199,8 @@ impl Catalog {
         put("catalog.json", &json!({ "type": "Catalog", "stac_version": STAC, "id": "esimv1-data", "title": "esimv1 data",
             "description": "Small data products made from open sources for whole-system simulations: building outlines with heights, roads, reference tables, records of events. Each product has a fixed address, a stated source and terms, and a checksum.",
             "esim:collections": self.colls.keys().collect::<Vec<_>>(), "esim:updated": today(), "links": root_links }))?;
+        // the one-file 3D reader the page links each buildings product to
+        store.put("view/massing.html", include_str!("../examples/massing.html").as_bytes(), "text/html; charset=utf-8")?;
         store.put("index.html", crate::page::render(self).as_bytes(), "text/html; charset=utf-8")
     }
 

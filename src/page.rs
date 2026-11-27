@@ -55,6 +55,7 @@ pub fn render(cat: &Catalog) -> String {
                         files.push_str(&if public { format!("<a href=\"{href}\">{}</a> <span class=\"dim\">{}</span> ", esc(href.rsplit('/').next().unwrap_or("")), size(bytes)) }
                             else { format!("<span class=\"dim\">{} {}</span> ", esc(href.rsplit('/').next().unwrap_or("")), size(bytes)) });
                     }
+                    if public && plane == "buildings" { if let Some(h) = i["assets"]["data"]["href"].as_str() { files.push_str(&format!("<a href=\"view/massing.html?src=../{dir}/{}\">3D</a> ", h.trim_start_matches("./"))); } }
                     let q = &p["esim:quality"]["height_source"];
                     let heights = q.as_object().map(|o| o.iter().map(|(k, v)| format!("{k} {}", thousands(v.as_u64().unwrap_or(0)))).collect::<Vec<_>>().join(", ")).unwrap_or_default();
                     body.push_str(&format!("<div class=\"item\">{thumb}<div><b>{}</b><br><span class=\"dim\">{}</span><br>{}{}<br>{files}<a class=\"dim\" href=\"{dir}/{}.json\">item</a></div></div>",
