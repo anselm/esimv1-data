@@ -13,6 +13,10 @@ fn thousands(n: u64) -> String {
     for (i, c) in s.chars().enumerate() { if i > 0 && (s.len() - i) % 3 == 0 { o.push(','); } o.push(c); }
     o
 }
+/// Escaped text with `code` spans turned into code elements.
+fn prose(s: &str) -> String {
+    esc(s).split('`').enumerate().map(|(i, part)| if i % 2 == 1 { format!("<code>{part}</code>") } else { part.to_string() }).collect()
+}
 fn st<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or("") }
 
 pub fn render(cat: &Catalog) -> String {
@@ -24,12 +28,13 @@ pub fn render(cat: &Catalog) -> String {
         let colls: Vec<_> = cat.colls.iter().filter(|(p, _)| p.split('/').next() == Some(plane)).collect();
         if colls.is_empty() { continue; }
         let (title, desc) = PLANES.iter().find(|p| p.0 == plane).map(|p| (p.1, p.2)).unwrap_or((plane, ""));
-        body.push_str(&format!("<section id=\"{plane}\"><h2>{}</h2><p class=\"dim\">{}</p>", esc(title), esc(desc)));
+        body.push_str(&format!("<section id=\"{plane}\"><h2>{}</h2><p class=\"dim\">{}</p>", esc(title), prose(desc)));
         for (path, c) in colls {
             let m = &c.meta;
             let public = m["esim:public"].as_bool().unwrap_or(true);
-            body.push_str(&format!("<article><h3><a href=\"{path}/collection.json\">{}</a> <code>{path}</code></h3><p>{}</p><p class=\"dim\"><span class=\"tag\">{}</span> {} <b>{}</b>. {} {}</p>",
-                esc(st(m, "title")), esc(st(m, "description")), esc(st(m, "esim:kind")), esc(m["providers"][0]["name"].as_str().unwrap_or("")), esc(st(m, "license")), esc(st(m, "esim:terms")),
+            body.push_str(&format!("<article><h3><a href=\"{path}/collection.json\">{}</a> <code>{path}</code></h3><p>{}</p><p class=\"dim\"><span class=\"tag\">{}</span> Source: {}. Terms: {}{} {}</p>",
+                esc(st(m, "title")), prose(st(m, "description")), esc(st(m, "esim:kind")), esc(m["providers"][0]["name"].as_str().unwrap_or("")),
+                if st(m, "license") == "other" { String::new() } else { format!("<b>{}</b>. ", esc(st(m, "license"))) }, prose(st(m, "esim:terms")),
                 if public { String::new() } else { "<span class=\"flag\">Listed only: the source's terms do not allow passing the bytes on. The request on each item rebuilds them.</span>".to_string() }));
             if let Some(t) = m["esim:url_template"].as_str() { body.push_str(&format!("<p><code class=\"wrap\">{}</code><br><span class=\"dim\">{}</span></p>", esc(t), esc(st(m, "esim:format")))); }
             if !c.items.is_empty() {

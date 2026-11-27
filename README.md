@@ -26,7 +26,8 @@ There are two doors, and they are deliberately different.
 ## The catalogue
 
 The catalogue is a static [STAC](https://stacspec.org/) 1.1 catalogue: JSON files joined by relative links, so the
-tree can be copied anywhere and still read, and tools that read STAC (QGIS, STAC Browser, pystac) can open it.
+tree can be copied anywhere and still read. Every file passes `stac-validator`; it has not yet been opened in QGIS
+or STAC Browser.
 `index.html` at the root is a plain page over the same files.
 
 ```
@@ -101,5 +102,4 @@ on, the product is still listed, with the request that rebuilds it, and `push` l
   that serve them.
 - Heights from lidar are not built. They are the best source and would go first in `massing`.
 - Building outlines made of several joined ways in OpenStreetMap, and courtyards, are left out.
-- The catalogue has not been run through a STAC validator.
 - Nothing builds on a schedule or on a merged change. A person runs the command.
