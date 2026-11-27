@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building massing</title>
+<!--
+  A reader of the buildings plane in one file: fetch a product, draw every outline as a block of its height.
+    massing.html?src=<address of a buildings.geojson.gz>[&box=west,south,east,north][&by=source]
+  `box` keeps only the buildings whose first point is inside it. `by=source` colours by where the height came from.
+  Serve the store and this file from the same place, or give a full address whose server allows cross-origin reads.
+-->
+<style>
+  :root { --bg:#e9ebee; --fg:#1c1d1f; --panel:rgba(255,255,255,.86); }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141517; --fg:#e7e7e3; --panel:rgba(24,26,29,.86); } }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.45 system-ui, sans-serif; overflow:hidden; }
+  #note { position:fixed; left:12px; bottom:12px; max-width:min(440px, calc(100vw - 24px)); background:var(--panel); padding:8px 10px; border-radius:4px; }
+  #note b { font-weight:600; } .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 4px 0 8px; vertical-align:-1px; }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="note">Loading…</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const q = new URLSearchParams(location.search);
+const src = q.get('src'), box = q.get('box')?.split(',').map(Number), bySource = q.get('by') === 'source';
+const note = document.getElementById('note');
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+const SOURCE = { survey:'#2a9d8f', lidar:'#2a9d8f', tag:'#4c78a8', levels:'#7a9cc6', ml:'#e9c46a', neighbours:'#e58a4e', estimate:'#c8553d' };
+
+async function load(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ': ' + r.status);
+  // a .gz file may arrive already unpacked if the server labels it as encoded; try to unpack and fall back
+  const buf = await r.arrayBuffer();
+  const u8 = new Uint8Array(buf);
+  if (u8[0] === 0x1f && u8[1] === 0x8b) return JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  return JSON.parse(new TextDecoder().decode(u8));
+}
+
+try {
+  if (!src) throw new Error('give ?src=<address of a buildings.geojson.gz>');
+  const fc = await load(src);
+  let feats = fc.features;
+  if (box) feats = feats.filter(f => { const p = f.geometry.coordinates[0][0]; return p[0] >= box[0] && p[0] <= box[2] && p[1] >= box[1] && p[1] <= box[3]; });
+  const b = box || fc.bbox, lon0 = (b[0] + b[2]) / 2, lat0 = (b[1] + b[3]) / 2;
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110574;
+  const pos = [], col = [], counts = {}, c = new THREE.Color();
+  const tri = (a, b2, c2, k) => { pos.push(...a, ...b2, ...c2); for (let i = 0; i < 3; i++) col.push(k.r, k.g, k.b); };
+  for (const f of feats) {
+    const h = f.properties.height_m, from = f.properties.height_source || 'none';
+    counts[from] = (counts[from] || 0) + 1;
+    if (!(h > 0)) continue;
+    const ring = f.geometry.coordinates[0].slice(0, -1).map(p => new THREE.Vector2((p[0] - lon0) * kx, (p[1] - lat0) * ky));
+    if (ring.length < 3) continue;
+    if (bySource) c.set(SOURCE[from] || '#888'); else c.setHSL(0.58 - Math.min(h, 60) / 60 * 0.5, 0.35, dark ? 0.62 : 0.56);
+    for (let i = 0; i < ring.length; i++) {           // walls; x east, y up, z south
+      const p = ring[i], n = ring[(i + 1) % ring.length];
+      tri([p.x, 0, -p.y], [n.x, 0, -n.y], [n.x, h, -n.y], c); tri([p.x, 0, -p.y], [n.x, h, -n.y], [p.x, h, -p.y], c);
+    }
+    for (const t of THREE.ShapeUtils.triangulateShape(ring, [])) tri(...t.map(i => [ring[i].x, h, -ring[i].y]), c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+  document.body.prepend(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(dark ? '#141517' : '#e9ebee');
+  const w = (b[2] - b[0]) * kx, d = (b[3] - b[1]) * ky, span = Math.max(w, d);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ color: dark ? '#202327' : '#d6d9dd' }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); scene.add(m);
+  scene.add(new THREE.HemisphereLight('#ffffff', '#55585e', 1.5));
+  const sun = new THREE.DirectionalLight('#fff3e0', 2.2); sun.position.set(-0.6, 0.8, 0.5); scene.add(sun);
+  const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, span / 2000, span * 10);
+  cam.position.set(-span * 0.35, span * 0.38, span * 0.6);
+  const ctl = new OrbitControls(cam, renderer.domElement); ctl.target.set(0, 0, 0); ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.update();
+  const draw = () => renderer.render(scene, cam);
+  ctl.addEventListener('change', draw);
+  addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); draw(); });
+  draw();
+  const order = ['survey', 'lidar', 'tag', 'levels', 'ml', 'neighbours', 'estimate', 'none'].filter(k => counts[k]);
+  note.innerHTML = `<b>${feats.length.toLocaleString()} buildings</b>${fc.esim ? ', ' + fc.esim.collection + '/' + fc.esim.place + ', ' + fc.esim.date : ''}<br>Heights from: ` +
+    order.map(k => `${bySource ? `<span class="sw" style="background:${SOURCE[k] || '#888'}"></span>` : ' '}${k} ${counts[k].toLocaleString()}`).join(bySource ? '' : ',') +
+    (fc.esim ? `<br>${fc.esim.attribution}` : '');
+  window.__ready = true;
+} catch (e) { note.textContent = String(e.message || e); }
+</script>
+</body>
+</html>

@@ -17,7 +17,7 @@ pub const RECIPES: &[(&str, &str)] = &[
     ("osm-buildings", "buildings/osm: OpenStreetMap building outlines for a place, with a height where one is tagged."),
     ("osm-roads", "roads/osm: every OpenStreetMap way tagged `highway` in a place."),
     ("microsoft-buildings", "buildings/microsoft-ml: Microsoft's machine-drawn outlines for a place, with its height estimates where it has them."),
-    ("arcgis-buildings", "buildings/<name>: a county's or city's surveyed outlines from an ArcGIS feature layer. Needs `name`, `url`, `title`, `license`; takes `where`, `id_field`, `height_field`, `height_unit`, `levels_field`, `keep`, `public`."),
+    ("arcgis-buildings", "buildings/<name>: a county's or city's surveyed outlines from an ArcGIS feature layer. Needs `name`, `url`, `title`, `license`; takes `where`, `id_field`, `height_field`, `height_unit`, `levels_field`, `oid_field`, `keep`, `public`."),
     ("massing", "buildings/massing: one height for every outline of a place, taken from the best source held (survey, tag, levels, Microsoft, neighbours, a rule), each marked with where it came from. Takes `base`, the collection whose outlines to use (default buildings/osm), and `survey`, a collection whose heights to prefer."),
     ("file", "deposit one file as it is into `collection`, from a local path or an address. Needs `collection`, `title`, `description`, `from`, `source`, `license`."),
     ("upstream", "list files a third party already serves by range; nothing is copied. Needs `collection`, `title`, `description`, `url_template`, `source`, `license`."),
@@ -115,6 +115,10 @@ fn height_summary(bs: &[B]) -> Value {
 #[allow(clippy::too_many_arguments)]
 fn put_buildings(ctx: &mut Ctx, coll: &str, place_id: &str, pl: &Place, bs: &[B], licence: &str, attribution: &str, description: String, lineage: &str,
                  derived_from: Vec<String>, via: Option<&str>, req: &Value) -> Result<String, String> {
+    // a source may give two outlines one identifier (a building in parts); the later ones get ~2, ~3 so none is lost
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    let bs: Vec<B> = bs.iter().cloned().map(|mut b| { let n = seen.entry(b.id.clone()).or_default(); *n += 1; if *n > 1 { b.id = format!("{}~{n}", b.id); } b }).collect();
+    let bs = &bs[..];
     let data = geojson("buildings-1", coll, place_id, &pl.window, licence, attribution, bs.iter().map(building_feature).collect());
     let png = picture(&pl.window, bs);
     let q = height_summary(bs);
@@ -341,19 +345,32 @@ fn arcgis_buildings(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     if let Some(l) = levels_field { fields.push(l); }
     for k in &keep { fields.push(k); }
     let w = &pl.window;
-    let (mut bs, mut offset) = (Vec::new(), 0);
+    // pages are walked by the layer's row number, each asking for the rows after the last one seen: asking for
+    // "the next 2,000 after skipping N" makes the server sort everything again and grows slower with N
+    let oid = s(req, "oid_field").unwrap_or("OBJECTID");
+    if !fields.contains(&oid) { fields.push(oid); }
+    let (mut bs, mut offset, mut after) = (Vec::new(), 0, -1i64);
     loop {
-        let q = format!("{url}/query?where={}&geometry={},{},{},{}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields={}&outSR=4326&f=geojson&orderByFields={}&resultOffset={offset}&resultRecordCount=2000",
-            crate::net::enc(s(req, "where").unwrap_or("1=1")), w.lon_w, w.lat_s, w.lon_e, w.lat_n, crate::net::enc(&fields.join(",")), crate::net::enc(id_field));
+        let q = format!("{url}/query?where={}&geometry={},{},{},{}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields={}&outSR=4326&geometryPrecision=6&f=geojson&orderByFields={}&resultRecordCount=2000",
+            crate::net::enc(&format!("({}) AND {oid} > {after}", s(req, "where").unwrap_or("1=1"))), w.lon_w, w.lat_s, w.lon_e, w.lat_n, crate::net::enc(&fields.join(",")), crate::net::enc(oid));
         // a page is kept for the day, so a long fetch that stops picks up where it was
         let kept = ctx.cache.join(format!("arcgis-{}-{}.json", today(), &sha256_hex(q.as_bytes())[..16]));
-        let (raw, fresh) = match std::fs::read(&kept) { Ok(b) => (b, false), Err(_) => (crate::net::get(&q)?, true) };
+        let (raw, fresh) = match std::fs::read(&kept) { Ok(b) => (b, false), Err(_) => {
+            // a long walk meets the odd refusal; wait and ask again before giving up
+            let mut got = Err(String::new());
+            for wait in [0, 15, 45, 120] {
+                if wait > 0 { eprintln!("    {}; waiting {wait} s", got.as_ref().err().map(|e: &String| e.chars().rev().take(60).collect::<String>().chars().rev().collect::<String>()).unwrap_or_default()); std::thread::sleep(std::time::Duration::from_secs(wait)); }
+                got = crate::net::get(&q);
+                if got.is_ok() { break; }
+            }
+            (got?, true) } };
         let v: Value = serde_json::from_slice(&raw).map_err(|e| format!("{name}: not JSON ({e})"))?;
         if let Some(e) = v.get("error") { return Err(format!("{name}: {e}")); }
-        if fresh { std::fs::create_dir_all(&ctx.cache).ok(); std::fs::write(&kept, &raw).ok(); std::thread::sleep(std::time::Duration::from_millis(300)); }
+        if fresh { std::fs::create_dir_all(&ctx.cache).ok(); std::fs::write(&kept, &raw).ok(); std::thread::sleep(std::time::Duration::from_millis(500)); }
         let feats = v["features"].as_array().cloned().unwrap_or_default();
         for f in &feats {
             let p = &f["properties"];
+            if let Some(n) = p[oid].as_i64() { after = after.max(n); }
             let fid = match &p[id_field] { Value::String(x) => x.clone(), Value::Number(x) => x.to_string(), _ => continue };
             let polys: Vec<&Value> = match f["geometry"]["type"].as_str() {
                 Some("Polygon") => vec![&f["geometry"]["coordinates"]],
@@ -435,7 +452,7 @@ fn massing(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     let sheet = Sheet::at((pl.window.lon_w + pl.window.lon_e) / 2.0, (pl.window.lat_s + pl.window.lat_n) / 2.0);
     // other sources held for the place, best first: a named survey, then Microsoft's estimates
     let mut others: Vec<(&str, Finder)> = Vec::new();
-    let mut names = vec![base_item["properties"]["esim:attribution"].as_str().unwrap_or(base).to_string()];
+    let mut names = vec![base_item["properties"]["esim:attribution"].as_str().or(ctx.cat.colls[base].meta["esim:attribution"].as_str()).unwrap_or(base).to_string()];
     for (c, label) in [(s(req, "survey"), "survey"), (Some("buildings/microsoft-ml"), "ml")] {
         let Some(c) = c else { continue };
         let Some(item) = ctx.cat.latest(c, pid, None).cloned() else { if label == "survey" { return Err(format!("no item of {c} for {pid}")); } continue };

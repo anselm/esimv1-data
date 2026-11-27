@@ -6,8 +6,11 @@ use std::time::Duration;
 
 pub const AGENT: &str = concat!("esim-data/", env!("CARGO_PKG_VERSION"));
 
+/// One agent for the whole run, so requests to the same host share a connection. Some servers reset a client
+/// that opens a new connection for every request.
 pub fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().user_agent(AGENT).timeout_connect(Duration::from_secs(30)).timeout(Duration::from_secs(600)).build()
+    static A: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    A.get_or_init(|| ureq::AgentBuilder::new().user_agent(AGENT).timeout_connect(Duration::from_secs(30)).timeout(Duration::from_secs(600)).build()).clone()
 }
 
 fn body(r: ureq::Response) -> Result<Vec<u8>, String> {

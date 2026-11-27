@@ -8,6 +8,12 @@ scenario fetches, cuts and stores its own copy.
 It was written for the [esimv1](https://github.com/anselm/esimv1) simulator and does not depend on it. Anyone can
 run it to keep a store of their own.
 
+![Downtown Portland drawn as blocks from one product](docs/img/portland-massing.png)
+
+*Downtown Portland from `buildings/massing/portland`: 354,413 outlines from the city's own inventory, 87 percent
+with a height the city measured. Drawn by `examples/massing.html`, a reader in one file. The ground is flat here;
+the product holds buildings only.*
+
 ## What it is, and what it is not
 
 These are lightly refined products: a map extract cut to a place, a county's footprints put into a common shape,
@@ -103,3 +109,7 @@ on, the product is still listed, with the request that rebuilds it, and `push` l
 - Heights from lidar are not built. They are the best source and would go first in `massing`.
 - Building outlines made of several joined ways in OpenStreetMap, and courtyards, are left out.
 - Nothing builds on a schedule or on a merged change. A person runs the command.
+- Pushing to a bucket was tested once, with one small table, against a private Cloudflare R2 bucket. No public
+  store exists yet.
+- OpenStreetMap's query service (Overpass) refuses many requests on a busy day. Fetches wait, retry and resume
+  from a cache, and a town can still take an hour.

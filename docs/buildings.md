@@ -46,6 +46,21 @@ calculation should leave those buildings out or say that it used them.
 Each item's `esim:quality` block counts its buildings by `height_source`, so a reader can see at once how much of
 a town is measured and how much is guessed.
 
+## Two towns, as built on 27 November 2026
+
+| | Outlines from | Buildings | survey | tag or levels | ml | neighbours | estimate |
+|---|---|---|---|---|---|---|---|
+| Portland, Oregon | the city's inventory | 354,413 | 308,056 | 13,721 | 23,805 | 5,409 | 3,422 |
+| Sausalito, California | OpenStreetMap | 6,592 | 0 | 43 | 5,595 | 266 | 688 |
+
+Portland rests on measurement for 87 percent of its buildings. Sausalito rests on Microsoft's estimates for 85
+percent and on guesses for 14 percent, until lidar heights are built here.
+
+![Downtown Portland coloured by where each height came from](img/portland-massing-by-source.png)
+
+*Downtown Portland by height source: green measured by the city, blue from storeys, yellow Microsoft's estimate,
+orange and red guessed.*
+
 ## What is known about the estimates
 
 The Sausalito scenario compared Microsoft's estimates with one-metre lidar over 3,346 buildings: the estimates
