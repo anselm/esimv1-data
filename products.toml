@@ -1,0 +1,157 @@
+# The products this store should hold. `esim-data build` makes whatever is listed here and missing.
+# To ask for a product, add to this file and send the change; the build runs when the change is accepted.
+
+# ---- places: named windows on the ground, [lat_s, lat_n, lon_w, lon_e], and what to make for each ----
+# A place's id is part of every address made for it, so it is chosen once and never reused for different ground.
+
+[[place]]
+id = "sausalito"
+title = "Sausalito, California"
+window = [37.8364, 37.8908, -122.5307, -122.4620]
+build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+
+[[place]]
+id = "nicasio"
+title = "Nicasio Valley, California"
+window = [37.97, 38.08, -122.79, -122.61]
+build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+
+[[place]]
+id = "half-moon-bay"
+title = "Half Moon Bay, California"
+window = [37.42, 37.52, -122.52, -122.42]
+build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+
+[[place]]
+id = "pacific-palisades"
+title = "Pacific Palisades, California"
+window = [34.0, 34.16, -118.72, -118.46]
+build = ["osm-buildings", "osm-roads", "microsoft-buildings"]
+
+[[place]]
+id = "fort-mcmurray"
+title = "Fort McMurray, Alberta"
+window = [56.55, 56.85, -111.75, -111.15]
+build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+
+[[place]]
+id = "portland"
+title = "Portland, Oregon"
+window = [45.43, 45.66, -122.85, -122.47]
+build = ["osm-roads", "osm-buildings", "microsoft-buildings"]
+
+# ---- a county's surveyed footprints, in the same schema as the others ----
+# The county states no licence on this layer and a sibling layer claims copyright, so it is listed and its bytes
+# stay in the builder's own store. Anyone can rebuild them from this request.
+
+[[want]]
+recipe = "arcgis-buildings"
+place = "pacific-palisades"
+name = "lacounty-2025-fires"
+title = "Los Angeles County footprints for the January 2025 fires"
+description = "The county's surveyed building outlines near the January 2025 fires, with a measured height and CAL FIRE's damage inspection joined to each. The height's unit is not stated on the layer and reads as feet."
+url = "https://services.arcgis.com/RmCCgQtiZLDCtblq/arcgis/rest/services/2025_WildFire_LARIAC_BUILDINGS_100M_Plus_DINS_MaxMin_DAMAGE_NEW/FeatureServer/0"
+id_field = "BLD_ID"
+height_field = "HEIGHT"
+height_unit = "ft"
+keep = ["AIN", "DINS_MaximumDamage", "InFirePerimeter"]
+source = "Los Angeles County (LARIAC) and CAL FIRE"
+license = "other"
+terms = "No licence is stated on the layer. A sibling layer states copyright LARIAC, County of Los Angeles, Pictometry, EagleView and CAL FIRE."
+attribution = "LARIAC, County of Los Angeles; CAL FIRE"
+public = false
+
+[[want]]
+recipe = "massing"
+place = "pacific-palisades"
+survey = "buildings/lacounty-2025-fires"
+
+# ---- the city of Portland's own footprints: measured heights, storeys, year built and use ----
+
+[[want]]
+recipe = "arcgis-buildings"
+place = "portland"
+name = "portland-city"
+title = "City of Portland building footprints"
+description = "The regional building inventory kept by Portland's Bureau of Planning and Sustainability: one outline a building, with its average height (from lidar, photogrammetry, aerial photos or permits, as `HEIGHT_SRC` says), storeys, year built and use. The city updates it continually."
+url = "https://www.portlandmaps.com/od/rest/services/COP_OpenData_Property/MapServer/48"
+id_field = "BLDG_ID"
+height_field = "AVG_HEIGHT"
+height_unit = "ft"
+levels_field = "NUM_STORY"
+keep = ["YEAR_BUILT", "BLDG_USE", "BLDG_TYPE", "STRUC_TYPE", "HEIGHT_SRC", "BLDG_NAME"]
+source = "City of Portland, Bureau of Planning and Sustainability"
+license = "other"
+terms = "The city's metadata says: available for public use; distributed under the City of Portland Data Distribution Policy; provided as is, with no warranty."
+attribution = "City of Portland, Bureau of Planning and Sustainability"
+
+[[want]]
+recipe = "massing"
+place = "portland"
+base = "buildings/portland-city"
+
+# ---- small reference tables, deposited as fetched ----
+
+[[want]]
+recipe = "file"
+collection = "tables/noaa-gml-co2-mlo-annual"
+kind = "snapshot"
+title = "Mauna Loa annual mean CO2"
+description = "The annual mean concentration of carbon dioxide in dry air at Mauna Loa Observatory, in parts per million, from 1959."
+from = "https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_mlo.csv"
+source = "NOAA Global Monitoring Laboratory (Lan, Tans and Thoning); 1958 to 1974 from C. D. Keeling, Scripps"
+license = "other"
+terms = "Freely available to the public and the scientific community; cite as the file's header asks."
+keywords = ["co2", "atmosphere", "climate", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/law-dome-2006"
+kind = "snapshot"
+title = "Law Dome ice core: 2,000 years of CO2, CH4 and N2O"
+description = "Concentrations of three greenhouse gases over two thousand years, from air trapped in Antarctic ice at Law Dome, as spline fits."
+from = "https://www.ncei.noaa.gov/pub/data/paleo/icecore/antarctica/law/law2006.txt"
+source = "NOAA NCEI Paleoclimatology; MacFarling Meure et al. 2006, Etheridge et al. 1996"
+license = "other"
+terms = "Distributed by a US federal agency as public domain; cite the original papers."
+keywords = ["co2", "methane", "ice core", "climate", "table"]
+
+# ---- grids a third party already serves by range: listed, not copied ----
+
+[[want]]
+recipe = "upstream"
+collection = "elevation/copernicus-glo30"
+title = "Copernicus DEM GLO-30"
+description = "Height of the land surface over the whole globe at one arc-second, about 30 m. A surface model: it includes buildings and tree tops."
+url_template = "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{lat}_00_{lon}_00_DEM/Copernicus_DSM_COG_10_{lat}_00_{lon}_00_DEM.tif"
+format = "Cloud Optimized GeoTIFF, Float32, one-degree tiles"
+source = "ESA Copernicus, produced by Airbus, on the AWS Open Data registry"
+source_url = "https://registry.opendata.aws/copernicus-dem/"
+license = "other"
+terms = "Copernicus DEM licence: free use with attribution to ESA and Airbus."
+keywords = ["elevation", "dem", "global", "raster"]
+
+[[want]]
+recipe = "upstream"
+collection = "landcover/esa-worldcover-2021"
+title = "ESA WorldCover 2021"
+description = "Eleven classes of land cover over the whole globe at 10 m, for the year 2021."
+url_template = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{tile}_Map.tif"
+format = "Cloud Optimized GeoTIFF, Byte, three-degree tiles"
+source = "ESA WorldCover (Zanaga et al. 2022), on the AWS Open Data registry"
+source_url = "https://registry.opendata.aws/esa-worldcover-vito/"
+license = "CC-BY-4.0"
+keywords = ["land cover", "global", "raster"]
+
+[[want]]
+recipe = "upstream"
+collection = "weather/noaa-hrrr"
+title = "NOAA HRRR hourly analysis"
+description = "Wind, temperature, humidity and more each hour on a 3 km grid over the contiguous United States."
+url_template = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.{yyyymmdd}/conus/hrrr.t{hh}z.wrfsfcf00.grib2"
+format = "GRIB2; a .idx beside each file gives record offsets"
+source = "NOAA NCEP High-Resolution Rapid Refresh, on the AWS Open Data registry"
+source_url = "https://registry.opendata.aws/noaa-hrrr-pds/"
+license = "other"
+terms = "US federal public domain."
+keywords = ["weather", "wind", "united states", "raster"]
