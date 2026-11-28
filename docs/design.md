@@ -88,6 +88,15 @@ An address is `<plane>/<source>/<place>/<date>/<file>`.
 
 No address contains a version of this tool, a scenario's name, a person's name or a server's name.
 
+A product with no place (a global table) is `<plane>/<source>/<date>/<file>`. Three top-level names are not
+planes and are reserved: `places/` (a catalogue of items by place), `view/` (pages that read products, such as
+the 3D building view) and the root's own `catalog.json` and `index.html`.
+
+The planes on 28 November 2026: `buildings`, `roads`, `names`, `shore`, `water`, `outlines`, `elevation`,
+`landcover`, `weather`, `tables`, `records`. `names`, `shore`, `water` and `outlines` were added that day, when
+the first scenarios moved onto the store and needed them. A field may be added to a plane's schema in new
+products (roads gained `oneway`); a field is never removed or given a new meaning without a new schema number.
+
 ### Four kinds of product
 
 - **snapshot**: an answer from a source that changes (a live map, a city's layer, an API). It cannot be

@@ -89,14 +89,18 @@ first, records its path and checksum with the run, and from then on fetches by p
 |---|---|---|
 | `osm-buildings` | `buildings/osm` | OpenStreetMap through Overpass |
 | `osm-roads` | `roads/osm` | OpenStreetMap through Overpass |
+| `osm-names` | `names/osm` | OpenStreetMap: named places as points, city limits as lines |
+| `osm-shore` | `shore/osm` | OpenStreetMap: coastline, breakwaters, groynes, piers |
+| `osm-water` | `water/osm` | OpenStreetMap: streams, drains and ditches, with culverts marked |
 | `microsoft-buildings` | `buildings/microsoft-ml` | Microsoft Global ML Building Footprints |
 | `arcgis-buildings` | `buildings/<name>` | a city's or county's ArcGIS feature layer |
 | `massing` | `buildings/massing` | the products above, combined |
-| `file` | any collection | one file, deposited as it is |
+| `file` | any collection | one file, deposited as it is; `held` deposits a copy already in use, under the day it was fetched |
 | `upstream` | any collection | a pointer to files a third party already serves by range |
 
 `massing` gives every outline one height so a town can be drawn as volumes, and marks each height with where it
-came from. See [docs/buildings.md](docs/buildings.md).
+came from. See [docs/buildings.md](docs/buildings.md). The line and point planes are in
+[docs/lines-and-names.md](docs/lines-and-names.md).
 
 ## Terms
 
@@ -112,7 +116,10 @@ on, the product is still listed, with the request that rebuilds it, and `push` l
 - Heights from lidar are not built. They are the best source and would go first in `massing`.
 - Building outlines made of several joined ways in OpenStreetMap, and courtyards, are left out.
 - Nothing builds on a schedule or on a merged change. A person runs the command.
-- Pushing to a bucket was tested once, with one small table, against a private Cloudflare R2 bucket. No public
-  store exists yet.
-- OpenStreetMap's query service (Overpass) refuses many requests on a busy day. Fetches wait, retry and resume
-  from a cache, and a town can still take an hour.
+- The public store at data.earthlight.cloud is served for now through a small server that reads a private bucket,
+  not from a public bucket of its own. The addresses will not change when that does.
+- OpenStreetMap's query servers differ in speed and in how old a map they serve. The tool asks the ones found
+  good on 28 November 2026 and does not yet check the map's date in each answer
+  ([docs/lines-and-names.md](docs/lines-and-names.md), Which server answered).
+- Licence fields for the deposited global tables were mostly carried over from notes, not reread on the day; each
+  collection's terms say which.

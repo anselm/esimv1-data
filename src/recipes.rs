@@ -16,10 +16,13 @@ pub struct Ctx<'a> { pub store: &'a Store, pub cat: &'a mut Catalog, pub places:
 pub const RECIPES: &[(&str, &str)] = &[
     ("osm-buildings", "buildings/osm: OpenStreetMap building outlines for a place, with a height where one is tagged."),
     ("osm-roads", "roads/osm: every OpenStreetMap way tagged `highway` in a place."),
+    ("osm-names", "names/osm: the named places of a window (city, town, suburb, neighbourhood, village, hamlet) as points, and for a small window its city limits as lines."),
+    ("osm-water", "water/osm: the mapped rivers, streams, drains and ditches of a window as lines, with whether each runs in a culvert or tunnel."),
+    ("osm-shore", "shore/osm: the coastline of a window and the works built on it (breakwaters, groynes, piers) as lines."),
     ("microsoft-buildings", "buildings/microsoft-ml: Microsoft's machine-drawn outlines for a place, with its height estimates where it has them."),
     ("arcgis-buildings", "buildings/<name>: a county's or city's surveyed outlines from an ArcGIS feature layer. Needs `name`, `url`, `title`, `license`; takes `where`, `id_field`, `height_field`, `height_unit`, `levels_field`, `oid_field`, `keep`, `public`."),
     ("massing", "buildings/massing: one height for every outline of a place, taken from the best source held (survey, tag, levels, Microsoft, neighbours, a rule), each marked with where it came from. Takes `base`, the collection whose outlines to use (default buildings/osm), and `survey`, a collection whose heights to prefer."),
-    ("file", "deposit one file as it is into `collection`, from a local path or an address. Needs `collection`, `title`, `description`, `from`, `source`, `license`."),
+    ("file", "deposit one file as it is into `collection`, from a local path or an address. Needs `collection`, `title`, `description`, `from`, `source`, `license`; takes `date`, `as` (the file's name), `place`, and `held`, a copy already on this machine that was fetched from `from` on `date`."),
     ("upstream", "list files a third party already serves by range; nothing is copied. Needs `collection`, `title`, `description`, `url_template`, `source`, `license`."),
 ];
 
@@ -27,6 +30,9 @@ pub fn run(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     match need(req, "recipe")? {
         "osm-buildings" => osm_buildings(ctx, req),
         "osm-roads" => osm_roads(ctx, req),
+        "osm-names" => osm_names(ctx, req),
+        "osm-shore" => osm_shore(ctx, req),
+        "osm-water" => osm_water(ctx, req),
         "microsoft-buildings" => microsoft_buildings(ctx, req),
         "arcgis-buildings" => arcgis_buildings(ctx, req),
         "massing" => massing(ctx, req),
@@ -140,15 +146,17 @@ fn put_buildings(ctx: &mut Ctx, coll: &str, place_id: &str, pl: &Place, bs: &[B]
 // ---- OpenStreetMap ------------------------------------------------------------------------------------------
 
 const OSM: (&str, &str, &str) = ("ODbL-1.0", "Open Database License 1.0: use and share with attribution; a database made from it is shared under the same terms.", "© OpenStreetMap contributors");
-const OVERPASS: &[&str] = &["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+// Servers that answer Overpass queries, best first as found on 2026-11-28: the French mirror answered in under a
+// second with that day's map, the mail.ru mirror in seven, the main server in twenty when it answered at all. The
+// kumi.systems mirror is left out: that day it was serving the map of 31 May 2026.
+const OVERPASS: &[&str] = &["https://overpass.openstreetmap.fr/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter"];
 
-/// One Overpass answer. The main server is tried a few times with a wait (it often says 502 or 429 for a minute);
-/// the mirrors get one shorter try each. An answer is kept in the cache for the day, so a build that stops half
+/// One Overpass answer, asked of the servers in turn with waits between rounds. An answer is kept in the cache for the day, so a build that stops half
 /// way picks up where it was.
 fn overpass(cache: &std::path::Path, query: &str) -> Result<Value, String> {
     let kept = cache.join(format!("overpass-{}-{}.json", today(), &sha256_hex(query.as_bytes())[..16]));
     if let Ok(b) = std::fs::read(&kept) { if let Ok(v) = serde_json::from_slice::<Value>(&b) { return Ok(v); } }
-    let tries: [(&str, u64, u64); 7] = [(OVERPASS[0], 200, 0), (OVERPASS[0], 200, 20), (OVERPASS[1], 90, 5), (OVERPASS[0], 200, 45), (OVERPASS[2], 90, 5), (OVERPASS[0], 200, 90), (OVERPASS[0], 200, 180)];
+    let tries: [(&str, u64, u64); 6] = [(OVERPASS[0], 200, 0), (OVERPASS[1], 200, 5), (OVERPASS[0], 200, 20), (OVERPASS[2], 200, 5), (OVERPASS[1], 200, 45), (OVERPASS[0], 200, 90)];
     let mut last = String::new();
     for (host, secs, wait) in tries {
         if wait > 0 { std::thread::sleep(std::time::Duration::from_secs(wait)); }
@@ -251,7 +259,7 @@ fn osm_roads(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
         feats.push(json!({ "type": "Feature", "id": format!("osm:way/{}", e["id"].as_i64().unwrap_or(0)),
             "geometry": { "type": "LineString", "coordinates": line.iter().map(|p| json!([r5(p.0), r5(p.1)])).collect::<Vec<_>>() },
             "properties": { "class": class, "name": tag(e, "name"), "ref": tag(e, "ref"), "bridge": tag(e, "bridge").map_or(false, |b| b != "no"),
-                "tunnel": tag(e, "tunnel").map_or(false, |b| b != "no"), "lanes": tag(e, "lanes").and_then(|l| l.parse::<f64>().ok()), "surface": tag(e, "surface") } }));
+                "tunnel": tag(e, "tunnel").map_or(false, |b| b != "no"), "oneway": tag(e, "oneway").map_or(false, |b| b == "yes" || b == "-1"), "lanes": tag(e, "lanes").and_then(|l| l.parse::<f64>().ok()), "surface": tag(e, "surface") } }));
     }
     ctx.cat.collection(&CollMeta { path: coll, title: "Roads and paths from OpenStreetMap",
         description: "Every way tagged `highway` in OpenStreetMap, from motorways to footpaths, with its class so a reader can keep the ones it wants. Ways that leave the window are kept whole, not cut.",
@@ -371,7 +379,9 @@ fn arcgis_buildings(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
         for f in &feats {
             let p = &f["properties"];
             if let Some(n) = p[oid].as_i64() { after = after.max(n); }
-            let fid = match &p[id_field] { Value::String(x) => x.clone(), Value::Number(x) => x.to_string(), _ => continue };
+            // a row whose own identifier is empty is still a building: it is named by the layer's row number
+            // (until 28 November 2026 such rows were dropped: 191 of the 13,292 Palisades footprints)
+            let fid = match &p[id_field] { Value::String(x) if !x.trim().is_empty() => x.clone(), Value::Number(x) => x.to_string(), _ => format!("row/{}", p[oid].as_i64().unwrap_or(-1)) };
             let polys: Vec<&Value> = match f["geometry"]["type"].as_str() {
                 Some("Polygon") => vec![&f["geometry"]["coordinates"]],
                 Some("MultiPolygon") => f["geometry"]["coordinates"].as_array().map(|a| a.iter().collect()).unwrap_or_default(),
@@ -498,6 +508,135 @@ fn massing(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
         from, None, req)
 }
 
+/// Put a product of points or lines from OpenStreetMap: the collection, the file, a plan-view picture, the item.
+#[allow(clippy::too_many_arguments)]
+fn put_osm(ctx: &mut Ctx, coll: &'static str, meta: CollMeta, schema: &str, file: &str, pid: &str, pl: &Place, feats: Vec<Value>, c: Canvas, by: BTreeMap<String, u64>, what: &str, lineage: &str, req: &Value) -> Result<String, String> {
+    ctx.cat.collection(&meta);
+    let n = feats.len();
+    let data = geojson(schema, coll, pid, &pl.window, OSM.0, OSM.2, feats);
+    let png = c.png();
+    let mut props = Map::new();
+    props.insert("esim:features".into(), json!(n));
+    props.insert("esim:quality".into(), json!({ "features": n, "kind": by }));
+    props.insert("processing:lineage".into(), json!(lineage));
+    ctx.cat.add_item(ctx.store, ItemIn { coll, dir: format!("{pid}/{}", today()), bbox: Some(pl.window.bbox()), datetime: now(), title: format!("{}, {}", pl.title, today()),
+        description: format!("OpenStreetMap's {what} in {} as the map stood on {}.", pl.title, today()), place: Some(pid), props,
+        assets: vec![AssetIn { key: "data", file, media: "application/geo+json", roles: &["data"], title: "Features (GeoJSON, gzip)", bytes: &data },
+            AssetIn { key: "thumbnail", file: "preview.png", media: "image/png", roles: &["thumbnail"], title: "Plan view", bytes: &png }],
+        derived_from: vec![], via: Some("https://www.openstreetmap.org/"), request: req })?;
+    Ok(format!("{n} features, {} bytes", data.len()))
+}
+
+fn osm_names(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
+    let (pid, pl) = place(ctx.places, req)?;
+    let coll = "names/osm";
+    if held(ctx, coll, pid, &pl.window) { return Ok("already held".into()); }
+    let w = &pl.window;
+    let mut els = overpass_window(&ctx.cache, w, &|s, w, n, e| format!("[out:json][timeout:180];node[\"place\"~\"^(city|town|suburb|neighbourhood|village|quarter|hamlet)$\"]({s},{w},{n},{e});out;"))?;
+    // City limits come back whole, and over a large window the relation is a whole rural municipality (Wood Buffalo
+    // around Fort McMurray is 63,000 square km), which Overpass will not answer. So limits are asked for small windows only.
+    let small = (w.lat_n - w.lat_s) * (w.lon_e - w.lon_w) < 0.1;
+    if small {
+        let q = format!("[out:json][timeout:180];relation[\"boundary\"=\"administrative\"][\"admin_level\"=\"8\"]({},{},{},{});out geom;", w.lat_s, w.lon_w, w.lat_n, w.lon_e);
+        els.extend(overpass(&ctx.cache, &q)?["elements"].as_array().cloned().unwrap_or_default());
+    }
+    let mut feats = Vec::new();
+    let mut c = Canvas::new(w.bbox(), 1000);
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    let near = |p: &P| p.0 >= w.lon_w - 0.01 && p.0 <= w.lon_e + 0.01 && p.1 >= w.lat_s - 0.01 && p.1 <= w.lat_n + 0.01;
+    for e in &els {
+        let id = e["id"].as_i64().unwrap_or(0);
+        if e["type"] == "node" {
+            let (Some(lon), Some(lat), Some(name)) = (e["lon"].as_f64(), e["lat"].as_f64(), tag(e, "name")) else { continue };
+            if !w.holds(lon, lat) { continue; }
+            let kind = tag(e, "place").unwrap_or("");
+            *by.entry(kind.to_string()).or_default() += 1;
+            c.line(&[(lon - 0.0006, lat), (lon + 0.0006, lat)], [253, 231, 37]); c.line(&[(lon, lat - 0.0005), (lon, lat + 0.0005)], [253, 231, 37]);
+            feats.push(json!({ "type": "Feature", "id": format!("osm:node/{id}"), "geometry": { "type": "Point", "coordinates": [r5(lon), r5(lat)] },
+                "properties": { "name": name, "kind": kind, "population": tag(e, "population").and_then(|p| p.replace(',', "").parse::<f64>().ok()) } }));
+        } else if e["type"] == "relation" {
+            // keep the runs of each member way that pass through the window
+            let name = tag(e, "name").unwrap_or("");
+            let mut k = 0;
+            for m in e["members"].as_array().into_iter().flatten() {
+                if m["type"] != "way" { continue; }
+                let mut run: Vec<P> = Vec::new();
+                for p in geometry(m).into_iter().chain(std::iter::once((f64::NAN, f64::NAN))) {
+                    if p.0.is_finite() && near(&p) { run.push(p); continue; }
+                    if run.len() > 1 {
+                        c.line(&run, [94, 201, 98]);
+                        *by.entry("limit".to_string()).or_default() += 1;
+                        feats.push(json!({ "type": "Feature", "id": format!("osm:relation/{id}#{k:04}"), "geometry": { "type": "LineString", "coordinates": run.iter().map(|p| json!([r5(p.0), r5(p.1)])).collect::<Vec<_>>() },
+                            "properties": { "name": name, "kind": "limit" } }));
+                        k += 1;
+                    }
+                    run.clear();
+                }
+            }
+        }
+    }
+    let lineage = if small { "Overpass query for place nodes of seven kinds and for administrative boundaries of level 8; a boundary is kept as the runs of it that pass through the window." } else { "Overpass query for place nodes of seven kinds. The window is too large to ask for city limits, so it has none." };
+    put_osm(ctx, coll, CollMeta { path: coll, title: "Place names and city limits from OpenStreetMap",
+        description: "The named places of a window as points (`kind` is city, town, suburb, neighbourhood, village, quarter or hamlet), and the limits of its cities and towns as lines (`kind` is `limit`). Enough to label a map. Limits are present only for windows under a tenth of a square degree.",
+        license: OSM.0, terms: OSM.1, attribution: OSM.2, provider: "OpenStreetMap contributors", provider_url: "https://www.openstreetmap.org/copyright",
+        keywords: &["names", "places", "boundaries", "openstreetmap", "vector"], related: &[("GeoNames", "https://www.geonames.org/")],
+        kind: "snapshot", public: true, extra: json!({ "esim:schema": "names-1" }) }, "names-1", "names.geojson.gz", pid, pl, feats, c, by, "place names and city limits", lineage, req)
+}
+
+fn osm_shore(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
+    let (pid, pl) = place(ctx.places, req)?;
+    let coll = "shore/osm";
+    if held(ctx, coll, pid, &pl.window) { return Ok("already held".into()); }
+    let els = overpass_window(&ctx.cache, &pl.window, &|s, w, n, e| format!("[out:json][timeout:180];(way[\"natural\"=\"coastline\"]({s},{w},{n},{e});way[\"man_made\"~\"^(breakwater|groyne|pier)$\"]({s},{w},{n},{e}););out geom;"))?;
+    let mut feats = Vec::new();
+    let mut c = Canvas::new(pl.window.bbox(), 1000);
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    for e in &els {
+        let line = geometry(e);
+        if e["type"] != "way" || line.len() < 2 || !line.iter().any(|p| pl.window.holds(p.0, p.1)) { continue; }
+        let kind = tag(e, "man_made").unwrap_or("coastline");
+        *by.entry(kind.to_string()).or_default() += 1;
+        c.line(&line, if kind == "coastline" { [70, 130, 150] } else { [253, 231, 37] });
+        // full precision: a shoreline model measures along these lines
+        feats.push(json!({ "type": "Feature", "id": format!("osm:way/{}", e["id"].as_i64().unwrap_or(0)),
+            "geometry": { "type": "LineString", "coordinates": line.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>() },
+            "properties": { "kind": kind, "name": tag(e, "name") } }));
+    }
+    put_osm(ctx, coll, CollMeta { path: coll, title: "Coastline and shore works from OpenStreetMap",
+        description: "The coastline of a window as OpenStreetMap draws it (land on the left of each line's direction), and the works built on it: `kind` is coastline, breakwater, groyne or pier. Lines that leave the window are kept whole.",
+        license: OSM.0, terms: OSM.1, attribution: OSM.2, provider: "OpenStreetMap contributors", provider_url: "https://www.openstreetmap.org/copyright",
+        keywords: &["coast", "shoreline", "breakwater", "openstreetmap", "vector"], related: &[("OSM coastline data", "https://osmdata.openstreetmap.de/data/coastlines.html")],
+        kind: "snapshot", public: true, extra: json!({ "esim:schema": "shore-1" }) }, "shore-1", "shore.geojson.gz", pid, pl, feats, c, by, "coastline and shore works",
+        "Overpass query for ways tagged natural=coastline or man_made breakwater, groyne or pier, asked in zoom-12 pieces; ways with a point in the window kept whole, at the map's own precision.", req)
+}
+
+fn osm_water(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
+    let (pid, pl) = place(ctx.places, req)?;
+    let coll = "water/osm";
+    if held(ctx, coll, pid, &pl.window) { return Ok("already held".into()); }
+    let els = overpass_window(&ctx.cache, &pl.window, &|s, w, n, e| format!("[out:json][timeout:180];way[\"waterway\"]({s},{w},{n},{e});out geom;"))?;
+    let mut feats = Vec::new();
+    let mut c = Canvas::new(pl.window.bbox(), 1000);
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    for e in &els {
+        let line = geometry(e);
+        if e["type"] != "way" || line.len() < 2 || !line.iter().any(|p| pl.window.holds(p.0, p.1)) { continue; }
+        let kind = tag(e, "waterway").unwrap_or("");
+        let covered = tag(e, "tunnel").map_or(false, |t| t != "no");
+        *by.entry(kind.to_string()).or_default() += 1;
+        c.line(&line, if covered { [253, 231, 37] } else { [70, 130, 150] });
+        feats.push(json!({ "type": "Feature", "id": format!("osm:way/{}", e["id"].as_i64().unwrap_or(0)),
+            "geometry": { "type": "LineString", "coordinates": line.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>() },
+            "properties": { "kind": kind, "name": tag(e, "name"), "tunnel": covered, "intermittent": tag(e, "intermittent").map_or(false, |t| t == "yes") } }));
+    }
+    put_osm(ctx, coll, CollMeta { path: coll, title: "Waterways from OpenStreetMap",
+        description: "The rivers, streams, drains, ditches and canals of a window as OpenStreetMap draws them, each a line in the direction of flow. `kind` is the map's `waterway` value; `tunnel` is true where the water runs in a culvert or a pipe. The map knows the watercourses someone has drawn, which in a town is far from every pipe.",
+        license: OSM.0, terms: OSM.1, attribution: OSM.2, provider: "OpenStreetMap contributors", provider_url: "https://www.openstreetmap.org/copyright",
+        keywords: &["water", "streams", "culverts", "drainage", "openstreetmap", "vector"], related: &[("USGS National Hydrography Dataset", "https://www.usgs.gov/national-hydrography")],
+        kind: "snapshot", public: true, extra: json!({ "esim:schema": "water-1" }) }, "water-1", "water.geojson.gz", pid, pl, feats, c, by, "waterways",
+        "Overpass query for ways tagged waterway, asked in zoom-12 pieces; ways with a point in the window kept whole, at the map's own precision.", req)
+}
+
 // ---- deposits and pointers ----------------------------------------------------------------------------------
 
 fn file(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
@@ -505,7 +644,14 @@ fn file(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     if coll.split('/').count() != 2 || coll.contains("..") { return Err(format!("{coll}: a collection is <plane>/<name>")); }
     let dir = match s(req, "place") { Some(p) => format!("{p}/{}", s(req, "date").map(String::from).unwrap_or_else(today)), None => s(req, "date").map(String::from).unwrap_or_else(today) };
     if ctx.cat.colls.get(coll).map_or(false, |c| c.items.contains_key(&crate::stac::item_id(&dir)) || (!ctx.refresh && !c.items.is_empty() && s(req, "date").is_none())) { return Ok("already held".into()); }
-    let bytes = if from.starts_with("http://") || from.starts_with("https://") { crate::net::get(from)? } else { std::fs::read(from).map_err(|e| format!("{from}: {e}"))? };
+    // `held` names a copy already on this machine, fetched from `from` on `date`: it is deposited as it is, so the
+    // product is the bytes that were in use, not what the source serves today. Without it the source is asked.
+    let bytes = match s(req, "held").filter(|h| std::path::Path::new(h).is_file()) {
+        Some(h) => std::fs::read(h).map_err(|e| format!("{h}: {e}"))?,
+        None if s(req, "held").is_some() && s(req, "date").is_some() => return Err(format!("{}: the held copy is not on this machine, and the source would give today's bytes under an older date", s(req, "held").unwrap_or(""))),
+        None => if from.starts_with("http://") || from.starts_with("https://") { crate::net::get(from)? } else { std::fs::read(from).map_err(|e| format!("{from}: {e}"))? },
+    };
+    let day = s(req, "date").map(String::from).unwrap_or_else(today);
     if bytes.is_empty() { return Err(format!("{from}: empty")); }
     let name = s(req, "as").map(String::from).unwrap_or_else(|| from.rsplit('/').next().unwrap_or("data").split('?').next().unwrap_or("data").to_string());
     let kw = strs(req, "keywords");
@@ -517,8 +663,8 @@ fn file(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     let pl = s(req, "place").and_then(|p| places.get(p));
     let mut props = Map::new();
     if let (Some(a), Some(b)) = (s(req, "start"), s(req, "end")) { props.insert("start_datetime".into(), json!(a)); props.insert("end_datetime".into(), json!(b)); }
-    ctx.cat.add_item(ctx.store, ItemIn { coll, dir, bbox: pl.map(|p| p.window.bbox()), datetime: now(), title: format!("{}, {}", need(req, "title")?, today()),
-        description: format!("As fetched on {}.", today()), place: s(req, "place"), props,
+    ctx.cat.add_item(ctx.store, ItemIn { coll, dir, bbox: pl.map(|p| p.window.bbox()), datetime: format!("{day}T00:00:00Z"), title: format!("{}, {day}", need(req, "title")?),
+        description: format!("As fetched on {day}."), place: s(req, "place"), props,
         assets: vec![AssetIn { key: "data", file: &name, media: crate::store::content_type(&name), roles: &["data"], title: &name, bytes: &bytes }],
         derived_from: vec![], via: if from.starts_with("http") { Some(from) } else { None }, request: req })?;
     Ok(format!("{} bytes", bytes.len()))

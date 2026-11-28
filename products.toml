@@ -8,37 +8,43 @@
 id = "sausalito"
 title = "Sausalito, California"
 window = [37.8364, 37.8908, -122.5307, -122.4620]
-build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+build = ["osm-buildings", "osm-roads", "osm-names", "osm-shore", "osm-water", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "nicasio"
 title = "Nicasio Valley, California"
 window = [37.97, 38.08, -122.79, -122.61]
-build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+build = ["osm-buildings", "osm-roads", "osm-names", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "half-moon-bay"
 title = "Half Moon Bay, California"
 window = [37.42, 37.52, -122.52, -122.42]
-build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+build = ["osm-buildings", "osm-roads", "osm-names", "osm-shore", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "pacific-palisades"
 title = "Pacific Palisades, California"
 window = [34.0, 34.16, -118.72, -118.46]
-build = ["osm-buildings", "osm-roads", "microsoft-buildings"]
+build = ["osm-buildings", "osm-roads", "osm-names", "microsoft-buildings"]
 
 [[place]]
 id = "fort-mcmurray"
 title = "Fort McMurray, Alberta"
 window = [56.55, 56.85, -111.75, -111.15]
-build = ["osm-buildings", "osm-roads", "microsoft-buildings", "massing"]
+build = ["osm-buildings", "osm-roads", "osm-names", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "portland"
 title = "Portland, Oregon"
 window = [45.43, 45.66, -122.85, -122.47]
-build = ["osm-roads", "osm-buildings", "microsoft-buildings"]
+build = ["osm-roads", "osm-names", "osm-buildings", "microsoft-buildings"]
+
+[[place]]
+id = "san-francisco-bay"
+title = "San Francisco Bay: the city, the Golden Gate, southern Marin and the Oakland shore"
+window = [37.67, 37.95, -122.65, -122.27]
+build = ["osm-roads", "osm-names", "osm-shore", "osm-water", "osm-buildings", "microsoft-buildings"]
 
 # ---- a county's surveyed footprints, in the same schema as the others ----
 # The county states no licence on this layer and a sibling layer claims copyright, so it is listed and its bytes
@@ -61,10 +67,55 @@ terms = "No licence is stated on the layer. A sibling layer states copyright LAR
 attribution = "LARIAC, County of Los Angeles; CAL FIRE"
 public = false
 
+# The same layer cut to the buildings the county lists under the Palisades fire: the set the Palisades scenario
+# scores its burned and surviving structures against. The window also holds buildings listed under other fires.
+
+[[want]]
+recipe = "arcgis-buildings"
+place = "pacific-palisades"
+name = "lacounty-palisades-2025"
+title = "Los Angeles County footprints listed under the Palisades fire of January 2025"
+description = "The county's surveyed building outlines that its layer lists under the Palisades fire (`Incident_Name` like Palisades), with a measured height and CAL FIRE's damage inspection joined to each. The height's unit is not stated on the layer and reads as feet."
+url = "https://services.arcgis.com/RmCCgQtiZLDCtblq/arcgis/rest/services/2025_WildFire_LARIAC_BUILDINGS_100M_Plus_DINS_MaxMin_DAMAGE_NEW/FeatureServer/0"
+where = "Incident_Name LIKE '%Palisades%'"
+id_field = "BLD_ID"
+height_field = "HEIGHT"
+height_unit = "ft"
+keep = ["AIN", "DINS_MaximumDamage", "DINS_MinimumDamage", "InFirePerimeter", "Incident_Name"]
+source = "Los Angeles County (LARIAC) and CAL FIRE"
+license = "other"
+terms = "The layer's item says: see the DINS terms of use and disclaimer; for informational purposes; all users agree to the Terms of Use on the County of LA Enterprise GIS Hub. Those terms were not read when this was written, so the bytes are kept in the builder's own store."
+attribution = "LARIAC, County of Los Angeles; CAL FIRE"
+public = false
+
 [[want]]
 recipe = "massing"
 place = "pacific-palisades"
 survey = "buildings/lacounty-2025-fires"
+
+# ---- San Francisco's own footprints: every building with a height read from the city's 2010 lidar ----
+
+[[want]]
+recipe = "arcgis-buildings"
+place = "san-francisco-bay"
+name = "san-francisco-city"
+title = "City and County of San Francisco building footprints"
+description = "The city's building outlines with heights it read from its 2010 lidar survey: `height_m` is the median height of the roof above the ground beneath (`hgt_Median_m`), and `peak_1st_m` the highest first return. Read from a public ArcGIS copy of the city's open dataset (data.sf.gov, Building Footprints, ynuv-fyni)."
+url = "https://services5.arcgis.com/wXYNaciObHUosEnt/ArcGIS/rest/services/Rooftop_Solar_Power_Potential_San_Francisco_WFL1/FeatureServer/9"
+id_field = "sf16_BldgID"
+height_field = "hgt_Median_m"
+height_unit = "m"
+keep = ["peak_1st_m", "gnd_Min_m", "sf_MBLR"]
+source = "City and County of San Francisco, Open Data Program and Enterprise GIS Program"
+source_url = "https://data.sf.gov/Geographic-Locations-and-Boundaries/Building-Footprints/ynuv-fyni"
+license = "PDDL-1.0"
+terms = "The city publishes the dataset under the Open Data Commons Public Domain Dedication and License, as the Bay Area model's source list records it; the copy read here is a public ArcGIS layer of the same data, which states no licence of its own."
+attribution = "City and County of San Francisco"
+
+[[want]]
+recipe = "massing"
+place = "san-francisco-bay"
+survey = "buildings/san-francisco-city"
 
 # ---- the city of Portland's own footprints: measured heights, storeys, year built and use ----
 
@@ -115,6 +166,219 @@ source = "NOAA NCEI Paleoclimatology; MacFarling Meure et al. 2006, Etheridge et
 license = "other"
 terms = "Distributed by a US federal agency as public domain; cite the original papers."
 keywords = ["co2", "methane", "ice core", "climate", "table"]
+
+# ---- the engine's small global files, deposited as the bytes its runs have used since the day each was fetched ----
+# `held` is the copy in the engine's cache beside this repository; `from` is where it came from that day.
+
+[[want]]
+recipe = "file"
+collection = "tables/owid-co2-data"
+kind = "snapshot"
+date = "2026-11-01"
+from = "https://raw.githubusercontent.com/owid/co2-data/master/owid-co2-data.csv"
+held = "../core/data/cache/owid_owid-co2-data.csv"
+as = "owid-co2-data.csv"
+title = "Our World in Data CO2 and greenhouse gas emissions dataset (from the Global Carbon Project and others)"
+description = "Emissions of carbon dioxide and other greenhouse gases by country and year, with population and income, gathered by Our World in Data from the Global Carbon Budget and other sources."
+source = "Our World in Data, github.com/owid/co2-data, built from the Global Carbon Budget (Friedlingstein et al.) and other sources named in its codebook"
+license = "CC-BY-4.0"
+terms = "Our World in Data publishes its data under Creative Commons BY 4.0; the Global Carbon Budget behind it asks that the budget paper be cited."
+keywords = ["co2", "emissions", "countries", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/noaa-gml-co2-mlo-annual"
+kind = "snapshot"
+date = "2026-11-01"
+from = "https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_mlo.csv"
+held = "../core/data/cache/noaa-gml_co2_annmean_mlo.csv"
+as = "co2_annmean_mlo.csv"
+title = "Mauna Loa annual mean CO2"
+description = "The annual mean concentration of carbon dioxide in dry air at Mauna Loa Observatory, in parts per million, from 1959."
+source = "NOAA Global Monitoring Laboratory (Lan, Tans and Thoning); 1958 to 1974 from C. D. Keeling, Scripps"
+license = "other"
+terms = "Freely available to the public and the scientific community; cite as the file's header asks."
+keywords = ["co2", "atmosphere", "climate", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/hadcrut5-global-annual"
+kind = "snapshot"
+date = "2026-11-01"
+from = "https://www.metoffice.gov.uk/hadobs/hadcrut5/data/HadCRUT.5.0.2.0/analysis/diagnostics/HadCRUT.5.0.2.0.analysis.summary_series.global.annual.csv"
+held = "../core/data/cache/hadcrut5_global.annual.csv"
+as = "global.annual.csv"
+title = "HadCRUT5 analysis, global mean surface temperature anomaly, annual"
+description = "Global mean surface temperature each year since 1850, as a difference from the 1961 to 1990 mean, with its uncertainty range: the HadCRUT5 analysis."
+source = "Met Office Hadley Centre and Climatic Research Unit (Morice et al. 2021)"
+license = "other"
+terms = "Recalled as the Open Government Licence v3, which the Met Office uses for HadOBS data; not reread when this was deposited."
+keywords = ["temperature", "climate", "global", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/gistemp-global"
+kind = "snapshot"
+date = "2026-11-01"
+from = "https://data.giss.nasa.gov/gistemp/tabledata_v4/GLB.Ts+dSST.csv"
+held = "../core/data/cache/gistemp_GLB.Ts+dSST.csv"
+as = "GLB.Ts+dSST.csv"
+title = "NASA GISTEMP v4 land-ocean temperature index, global, monthly and annual"
+description = "NASA's GISTEMP v4 land and ocean temperature index for the globe, by month and year since 1880, as a difference from the 1951 to 1980 mean."
+source = "NASA Goddard Institute for Space Studies (Lenssen et al. 2019)"
+license = "other"
+terms = "US federal public domain; cite Lenssen et al. 2019."
+keywords = ["temperature", "climate", "global", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/noaa-gml-ch4-global-annual"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://gml.noaa.gov/webdata/ccgg/trends/ch4/ch4_annmean_gl.csv"
+held = "../core/data/cache/noaa-gml_ch4_annmean_gl.csv"
+as = "ch4_annmean_gl.csv"
+title = "NOAA GML globally averaged marine surface annual mean methane"
+description = "The annual mean concentration of methane in air at the sea surface, averaged over the globe, from 1984."
+source = "NOAA Global Monitoring Laboratory (Lan, X., Thoning, K.W. and Dlugokencky, E.J.)"
+license = "other"
+terms = "Freely available to the public and the scientific community; cite as the file's header asks."
+keywords = ["methane", "atmosphere", "climate", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/noaa-gml-n2o-global-annual"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://gml.noaa.gov/webdata/ccgg/trends/n2o/n2o_annmean_gl.csv"
+held = "../core/data/cache/noaa-gml_n2o_annmean_gl.csv"
+as = "n2o_annmean_gl.csv"
+title = "NOAA GML globally averaged marine surface annual mean nitrous oxide"
+description = "The annual mean concentration of nitrous oxide in air at the sea surface, averaged over the globe, from 2001."
+source = "NOAA Global Monitoring Laboratory"
+license = "other"
+terms = "Freely available to the public and the scientific community; cite as the file's header asks."
+keywords = ["nitrous oxide", "atmosphere", "climate", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/ipcc-ar6-erf"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://raw.githubusercontent.com/chrisroadmap/ar6/main/data_output/AR6_ERF_1750-2019.csv"
+held = "../core/data/cache/ipcc-ar6_AR6_ERF_1750-2019.csv"
+as = "AR6_ERF_1750-2019.csv"
+title = "IPCC AR6 WG1 effective radiative forcing time series, 1750 to 2019, by component"
+description = "Effective radiative forcing each year from 1750 to 2019, by component (carbon dioxide, methane, aerosols, volcanoes, the sun and the rest), as assessed in the IPCC's Sixth Assessment Report, Working Group I, chapter 7."
+source = "IPCC AR6 WG1 Chapter 7 (Forster et al. 2021), time series produced by the chapter's authors; GitHub chrisroadmap/ar6; citable copy Zenodo 10.5281/zenodo.5705391"
+license = "CC-BY-4.0"
+terms = "The Zenodo record of the same series (5705391) states CC BY 4.0, read on 2026-11-01; the licence file of the GitHub repository this copy came from was not read."
+keywords = ["forcing", "climate", "ipcc", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/un-wpp-2024-total-population"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_TotalPopulationBySex.csv.gz"
+held = "../core/data/cache/un-wpp_WPP2024_TotalPopulationBySex.csv.gz"
+as = "WPP2024_TotalPopulationBySex.csv.gz"
+title = "UN World Population Prospects 2024, total population by sex, all variants"
+description = "Total population by country, year and sex from 1950 to 2100, in every projection variant of the United Nations World Population Prospects 2024."
+source = "United Nations, Department of Economic and Social Affairs, Population Division"
+license = "other"
+terms = "Recalled as CC BY 3.0 IGO, which the United Nations uses for World Population Prospects; not reread when this was deposited."
+keywords = ["population", "countries", "projection", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/cru-ts407-country-tas-annual"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://cckpapi.worldbank.org/cckp/v1/cru-x0.5_timeseries_tas_timeseries_annual_1901-2022_mean_historical_cru_ts4.07_mean/all_countries?_format=json"
+held = "../core/data/cache/worldbank-cckp_cru_tas_annual_all_countries.json"
+as = "cru_tas_annual_all_countries.json"
+title = "CRU TS 4.07 country mean annual temperature 1901 to 2022, via the World Bank Climate Change Knowledge Portal API"
+description = "Mean air temperature of each country each year from 1901 to 2022, from the CRU TS 4.07 gridded record, as the World Bank's Climate Change Knowledge Portal answers it."
+source = "Climatic Research Unit, University of East Anglia (Harris et al. 2020), served by the World Bank CCKP"
+license = "other"
+terms = "The terms of CRU TS and of the World Bank's Climate Change Knowledge Portal were not read when this was deposited."
+keywords = ["temperature", "countries", "climate", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/cru-ts407-country-tas-monthly"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://cckpapi.worldbank.org/cckp/v1/cru-x0.5_timeseries_tas_timeseries_monthly_1901-2022_mean_historical_cru_ts4.07_mean/all_countries?_format=json"
+held = "../core/data/cache/worldbank-cckp_cru_tas_monthly_all_countries.json"
+as = "cru_tas_monthly_all_countries.json"
+title = "CRU TS 4.07 country mean monthly temperature 1901 to 2022, via the World Bank CCKP API"
+description = "Mean air temperature of each country each month from 1901 to 2022, from the CRU TS 4.07 gridded record, as the World Bank's Climate Change Knowledge Portal answers it."
+source = "As the annual series"
+license = "other"
+terms = "The terms of CRU TS and of the World Bank's Climate Change Knowledge Portal were not read when this was deposited."
+keywords = ["temperature", "countries", "climate", "table"]
+
+[[want]]
+recipe = "file"
+collection = "tables/noaa-isd-history"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://www.ncei.noaa.gov/pub/data/noaa/isd-history.csv"
+held = "../core/data/cache/noaa-isd_isd-history.csv"
+as = "isd-history.csv"
+title = "NOAA Integrated Surface Database station history"
+description = "The list of weather stations in NOAA's Integrated Surface Database: identifiers, names, positions, elevations and the years each reported."
+source = "NOAA NCEI"
+license = "other"
+terms = "US federal public domain."
+keywords = ["weather stations", "list", "global", "table"]
+
+[[want]]
+recipe = "file"
+collection = "outlines/natural-earth-110m-countries"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
+held = "../core/data/cache/natural-earth_ne_110m_admin_0_countries.geojson"
+as = "ne_110m_admin_0_countries.geojson"
+title = "Natural Earth 1:110m admin-0 countries, GeoJSON"
+description = "The outlines of the world's countries at 1:110 million, the coarsest Natural Earth scale, with each country's names, codes and estimates of population and income."
+source = "Natural Earth (naturalearthdata.com), from the project's GitHub mirror nvkelso/natural-earth-vector"
+license = "other"
+terms = "Natural Earth is in the public domain."
+keywords = ["countries", "outlines", "global", "vector"]
+
+[[want]]
+recipe = "file"
+collection = "outlines/natural-earth-50m-countries"
+kind = "snapshot"
+date = "2026-11-03"
+from = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson"
+held = "../core/data/cache/natural-earth_ne_50m_admin_0_countries.geojson"
+as = "ne_50m_admin_0_countries.geojson"
+title = "Natural Earth 1:50m admin-0 countries (GeoJSON)"
+description = "The outlines of the world's countries at 1:50 million, Natural Earth's middle scale, with each country's names, codes and estimates of population and income."
+source = "Natural Earth (naturalearthdata.com), from the project's GitHub mirror nvkelso/natural-earth-vector"
+license = "other"
+terms = "Natural Earth is in the public domain."
+keywords = ["countries", "outlines", "global", "vector"]
+
+[[want]]
+recipe = "file"
+collection = "names/natural-earth-110m-populated-places"
+kind = "snapshot"
+date = "2026-11-02"
+from = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_populated_places.geojson"
+held = "../core/data/cache/natural-earth_ne_110m_populated_places.geojson"
+as = "ne_110m_populated_places.geojson"
+title = "Natural Earth 1:110m populated places (capitals), GeoJSON"
+description = "The world's capitals and largest cities as points at 1:110 million, Natural Earth's own file and fields (not schema names-1)."
+source = "Natural Earth, from the project's GitHub mirror"
+license = "other"
+terms = "Natural Earth is in the public domain."
+keywords = ["cities", "capitals", "global", "vector"]
 
 # ---- grids a third party already serves by range: listed, not copied ----
 

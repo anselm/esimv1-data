@@ -43,6 +43,11 @@ calculation should leave those buildings out or say that it used them.
   (`base`, by default OpenStreetMap's) and may name a survey whose heights to prefer. A height borrowed from another
   source is that of the outline which holds this one's middle, or failing that the nearest within 12 m.
 
+A surveyed layer's row whose own identifier is empty is still a building and is named by its row number
+(`lacounty-palisades-2025:row/5121`). Until 28 November 2026 such rows were dropped without a word, which lost
+191 of the 13,292 Palisades footprints; `buildings/lacounty-2025-fires` of that day was made before the fix and
+is short by those rows.
+
 Each item's `esim:quality` block counts its buildings by `height_source`, so a reader can see at once how much of
 a town is measured and how much is guessed.
 

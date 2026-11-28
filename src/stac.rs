@@ -21,7 +21,11 @@ const EXT_PROC: &str = "https://stac-extensions.github.io/processing/v1.2.0/sche
 /// The planes: each is a contract a reader can rely on whatever the source.
 pub const PLANES: &[(&str, &str, &str)] = &[
     ("buildings", "Buildings", "Building outlines as GeoJSON polygons (schema buildings-1). Each feature has `height_m` and `height_source`, which says where the height came from: survey, lidar, tag, levels, ml, neighbours, estimate, or null when the source states none."),
-    ("roads", "Roads and paths", "Ways as GeoJSON lines (schema roads-1) with `class`, `name`, `ref`, `bridge`, `tunnel` and `lanes`."),
+    ("roads", "Roads and paths", "Ways as GeoJSON lines (schema roads-1) with `class`, `name`, `ref`, `bridge`, `tunnel`, `oneway` (in products made from 28 November 2026) and `lanes`."),
+    ("names", "Place names", "Named places as points and city limits as lines. Products made here follow schema names-1 (`name` and `kind`); a publisher's own file keeps its own fields, and its collection says so."),
+    ("outlines", "Outlines", "The outlines of countries and other large areas over the whole globe, as their publisher serves them."),
+    ("shore", "Coast and shore", "The coastline and the works built on it as GeoJSON lines (schema shore-1), with `kind` and `name`."),
+    ("water", "Waterways", "Rivers, streams, drains and ditches as GeoJSON lines (schema water-1), with `kind`, `name` and `tunnel`."),
     ("elevation", "Elevation", "Height of the ground or the surface above a stated datum."),
     ("landcover", "Land cover", "What covers the ground, as classes on a grid."),
     ("weather", "Weather", "Wind, temperature, humidity and rain, observed or analysed."),
