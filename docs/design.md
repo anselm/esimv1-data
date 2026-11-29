@@ -96,6 +96,10 @@ The planes on 28 November 2026: `buildings`, `roads`, `names`, `shore`, `water`,
 `landcover`, `weather`, `tables`, `records`. `names`, `shore`, `water` and `outlines` were added that day, when
 the first scenarios moved onto the store and needed them. A field may be added to a plane's schema in new
 products (roads gained `oneway`); a field is never removed or given a new meaning without a new schema number.
+`trees` was added on 29 November 2026 for inventories of single trees as points. `landcover` also holds mapped
+patches with a class each, and `elevation` holds grids that include the sea floor where the source has it. A layer
+read whole from an ArcGIS server with the `arcgis-features` recipe keeps the source's own field names and carries
+no schema of ours; its collection's description says what the fields are.
 
 ### Four kinds of product
 

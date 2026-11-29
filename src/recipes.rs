@@ -21,6 +21,7 @@ pub const RECIPES: &[(&str, &str)] = &[
     ("osm-shore", "shore/osm: the coastline of a window and the works built on it (breakwaters, groynes, piers) as lines."),
     ("microsoft-buildings", "buildings/microsoft-ml: Microsoft's machine-drawn outlines for a place, with its height estimates where it has them."),
     ("arcgis-buildings", "buildings/<name>: a county's or city's surveyed outlines from an ArcGIS feature layer. Needs `name`, `url`, `title`, `license`; takes `where`, `id_field`, `height_field`, `height_unit`, `levels_field`, `oid_field`, `keep`, `public`."),
+    ("arcgis-features", "<collection>: the features of an ArcGIS layer over a place's window, as the layer gives them, with the fields asked for. Needs `collection`, `url`, `title`, `description`, `source`, `license`; takes `where`, `keep` (fields), `id_field`, `oid_field`, `class_field` (counted, and colours the picture), `max_offset` (degrees, asks the server to generalise outlines), `as` (the file's name), `public`."),
     ("massing", "buildings/massing: one height for every outline of a place, taken from the best source held (survey, tag, levels, Microsoft, neighbours, a rule), each marked with where it came from. Takes `base`, the collection whose outlines to use (default buildings/osm), and `survey`, a collection whose heights to prefer."),
     ("file", "deposit one file as it is into `collection`, from a local path or an address. Needs `collection`, `title`, `description`, `from`, `source`, `license`; takes `date`, `as` (the file's name), `place`, and `held`, a copy already on this machine that was fetched from `from` on `date`."),
     ("upstream", "list files a third party already serves by range; nothing is copied. Needs `collection`, `title`, `description`, `url_template`, `source`, `license`."),
@@ -35,6 +36,7 @@ pub fn run(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
         "osm-water" => osm_water(ctx, req),
         "microsoft-buildings" => microsoft_buildings(ctx, req),
         "arcgis-buildings" => arcgis_buildings(ctx, req),
+        "arcgis-features" => arcgis_features(ctx, req),
         "massing" => massing(ctx, req),
         "file" => file(ctx, req),
         "upstream" => upstream(ctx, req),
@@ -409,30 +411,157 @@ fn arcgis_buildings(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
         "ArcGIS feature layer query over the window, paged; the outer ring of each polygon kept; heights converted to metres.", vec![], Some(url), req)
 }
 
+// ---- any layer of an ArcGIS server: points, lines or outlines with the fields asked for ---------------------------
+
+fn round5(v: &Value) -> Value {
+    match v { Value::Array(a) => Value::Array(a.iter().map(round5).collect()), Value::Number(n) => json!(r5(n.as_f64().unwrap_or(0.0))), o => o.clone() }
+}
+fn arcgis_features(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
+    let (pid, pl) = place(ctx.places, req)?;
+    let (coll, url) = (need(req, "collection")?, need(req, "url")?.trim_end_matches('/'));
+    let name = coll.split_once('/').filter(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('/') && !coll.contains("..")).ok_or(format!("{coll}: a collection is <plane>/<name>"))?.1;
+    if held(ctx, coll, pid, &pl.window) { return Ok("already held".into()); }
+    let oid = s(req, "oid_field").unwrap_or("OBJECTID");
+    let id_field = s(req, "id_field").unwrap_or(oid);
+    let class_field = s(req, "class_field");
+    let keep = strs(req, "keep");
+    let mut fields: Vec<&str> = keep.iter().map(|k| k.as_str()).collect();
+    for f in [Some(oid), Some(id_field), class_field].into_iter().flatten() { if !fields.contains(&f) { fields.push(f); } }
+    let general = req.get("max_offset").and_then(|m| m.as_f64()).map(|m| format!("&maxAllowableOffset={m}")).unwrap_or_default();
+    let w = &pl.window;
+    let (mut feats, mut after) = (Vec::new(), -1i64);
+    let mut c = Canvas::new(w.bbox(), 1000);
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    // a field's name as the server spells it in its answer, which may differ in case from the request
+    let get = |p: &Value, k: &str| -> Value { p.get(k).cloned().or_else(|| p.as_object().and_then(|o| o.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone()))).unwrap_or(Value::Null) };
+    loop {
+        let q = format!("{url}/query?where={}&geometry={},{},{},{}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields={}&outSR=4326&geometryPrecision=5{general}&f=geojson&orderByFields={}&resultRecordCount=2000",
+            crate::net::enc(&format!("({}) AND {oid} > {after}", s(req, "where").unwrap_or("1=1"))), w.lon_w, w.lat_s, w.lon_e, w.lat_n, crate::net::enc(&fields.join(",")), crate::net::enc(oid));
+        let kept = ctx.cache.join(format!("arcgis-{}-{}.json", today(), &sha256_hex(q.as_bytes())[..16]));
+        let (raw, fresh) = match std::fs::read(&kept) { Ok(b) => (b, false), Err(_) => {
+            let mut got = Err(String::new());
+            for wait in [0, 15, 45, 120] {
+                if wait > 0 { std::thread::sleep(std::time::Duration::from_secs(wait)); }
+                got = crate::net::get(&q);
+                if got.is_ok() { break; }
+            }
+            (got?, true) } };
+        let v: Value = serde_json::from_slice(&raw).map_err(|e| format!("{coll}: not JSON ({e})"))?;
+        if let Some(e) = v.get("error") { return Err(format!("{coll}: {e}")); }
+        if fresh { std::fs::create_dir_all(&ctx.cache).ok(); std::fs::write(&kept, &raw).ok(); std::thread::sleep(std::time::Duration::from_millis(500)); }
+        let page = v["features"].as_array().cloned().unwrap_or_default();
+        let before = after;
+        for f in &page {
+            let p = &f["properties"];
+            if let Some(n) = get(p, oid).as_i64() { after = after.max(n); }
+            let g = &f["geometry"];
+            if g.is_null() { continue; }
+            let fid = match get(p, id_field) { Value::String(x) if !x.trim().is_empty() => x, Value::Number(x) => x.to_string(), _ => format!("row/{}", get(p, oid).as_i64().unwrap_or(-1)) };
+            let class = class_field.map(|k| match get(p, k) { Value::String(x) => x, Value::Null => String::new(), o => o.to_string() });
+            if let Some(k) = &class { *by.entry(k.clone()).or_default() += 1; }
+            // the picture: a colour a class, from the class's name, so the same class is the same colour everywhere
+            let hue = class.as_deref().map(|k| { let h = sha256_hex(k.as_bytes()); let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(128) / 2 + 90; [b(0), b(2), b(4)] }).unwrap_or([120, 190, 160]);
+            let pts = |a: &Value| -> Vec<P> { a.as_array().map(|a| a.iter().filter_map(|c| Some((c[0].as_f64()?, c[1].as_f64()?))).collect()).unwrap_or_default() };
+            match g["type"].as_str() {
+                Some("Point") => { let (x, y) = (g["coordinates"][0].as_f64().unwrap_or(0.0), g["coordinates"][1].as_f64().unwrap_or(0.0)); c.line(&[(x, y), (x + 1e-5, y)], hue); }
+                Some("LineString") => c.line(&pts(&g["coordinates"]), hue),
+                Some("MultiLineString") => for l in g["coordinates"].as_array().into_iter().flatten() { c.line(&pts(l), hue); },
+                Some("Polygon") => c.fill(&pts(&g["coordinates"][0]), hue),
+                Some("MultiPolygon") => for poly in g["coordinates"].as_array().into_iter().flatten() { c.fill(&pts(&poly[0]), hue); },
+                _ => continue,
+            }
+            let props: Map<String, Value> = keep.iter().map(|k| (k.clone(), get(p, k))).collect();
+            feats.push(json!({ "type": "Feature", "id": format!("{name}:{fid}"), "geometry": { "type": g["type"], "coordinates": round5(&g["coordinates"]) }, "properties": props }));
+        }
+        if feats.len() % 20000 < page.len() { eprintln!("    {} features", feats.len()); }
+        if page.is_empty() { break; }
+        if after == before { return Err(format!("{coll}: the layer's answer carries no {oid}, so its pages cannot be walked")); }
+    }
+    if feats.is_empty() { return Err(format!("{coll}: the layer has nothing in the window")); }
+    let (license, attribution) = (need(req, "license")?, s(req, "attribution").unwrap_or(""));
+    let kw = strs(req, "keywords");
+    ctx.cat.collection(&CollMeta { path: coll, title: need(req, "title")?, description: need(req, "description")?, license, terms: s(req, "terms").unwrap_or(""),
+        attribution, provider: need(req, "source")?, provider_url: s(req, "source_url").unwrap_or(url), keywords: &kw.iter().map(|k| k.as_str()).collect::<Vec<_>>(), related: &[],
+        kind: "snapshot", public: req.get("public").and_then(|p| p.as_bool()).unwrap_or(true), extra: json!({}) });
+    let n = feats.len();
+    let data = geojson("features", coll, pid, w, license, attribution, feats);
+    let png = c.png();
+    let file = s(req, "as").unwrap_or("features.geojson.gz");
+    let mut props = Map::new();
+    props.insert("esim:features".into(), json!(n));
+    props.insert("esim:quality".into(), json!({ "features": n, "class": by }));
+    props.insert("processing:lineage".into(), json!(format!("ArcGIS layer query over the window, paged by {oid}; features that touch the window kept whole; coordinates to five decimals{}; fields kept: {}.",
+        req.get("max_offset").and_then(|m| m.as_f64()).map(|m| format!("; the server asked to generalise outlines to {m} degrees")).unwrap_or_default(), keep.join(", "))));
+    ctx.cat.add_item(ctx.store, ItemIn { coll, dir: format!("{pid}/{}", today()), bbox: Some(w.bbox()), datetime: now(), title: format!("{}: {}, {}", need(req, "title")?, pl.title, today()),
+        description: format!("{} in {}, as the layer answered on {}.", need(req, "title")?, pl.title, today()), place: Some(pid), props,
+        assets: vec![AssetIn { key: "data", file, media: "application/geo+json", roles: &["data"], title: "Features (GeoJSON, gzip)", bytes: &data },
+            AssetIn { key: "thumbnail", file: "preview.png", media: "image/png", roles: &["thumbnail"], title: "Plan view, a colour a class", bytes: &png }],
+        derived_from: vec![], via: Some(url), request: req })?;
+    Ok(format!("{n} features, {} bytes", data.len()))
+}
+
 // ---- massing: one height for every outline --------------------------------------------------------------------
 
 /// Outlines from another source, findable by where they are.
-struct Finder { sheet: Sheet, cell: f64, grid: HashMap<(i64, i64), Vec<usize>>, rows: Vec<(P, Vec<P>, f64, f64)> } // middle (m), ring (deg), height, area
+struct Row { m: P, mid: P, ring: Vec<P>, h: f64, area: f64 }   // middle in metres and in degrees, ring in degrees
+struct Finder { sheet: Sheet, cell: f64, grid: HashMap<(i64, i64), Vec<usize>>, cover: HashMap<(i64, i64), Vec<usize>>, rows: Vec<Row> }
 impl Finder {
     fn new(sheet: Sheet, cell: f64, bs: &[B]) -> Finder {
-        let mut f = Finder { sheet, cell, grid: HashMap::new(), rows: Vec::new() };
+        let mut f = Finder { sheet, cell, grid: HashMap::new(), cover: HashMap::new(), rows: Vec::new() };
         for b in bs { if let Some(h) = b.h {
-            let m = sheet.m(middle(&b.ring));
-            f.grid.entry(((m.0 / cell).floor() as i64, (m.1 / cell).floor() as i64)).or_default().push(f.rows.len());
-            f.rows.push((m, b.ring.clone(), h, sheet.area_m2(&b.ring)));
+            let mid = middle(&b.ring);
+            let m = sheet.m(mid);
+            f.grid.entry(f.key(m)).or_default().push(f.rows.len());
+            // every cell the outline's box touches, so a long outline is found from a point far from its middle
+            let (lo, hi) = f.span(&b.ring);
+            for x in lo.0..=hi.0 { for y in lo.1..=hi.1 { f.cover.entry((x, y)).or_default().push(f.rows.len()); } }
+            f.rows.push(Row { m, mid, ring: b.ring.clone(), h, area: sheet.area_m2(&b.ring) });
         } }
         f
     }
-    fn near(&self, m: P) -> impl Iterator<Item = &(P, Vec<P>, f64, f64)> {
-        let (cx, cy) = ((m.0 / self.cell).floor() as i64, (m.1 / self.cell).floor() as i64);
+    fn key(&self, m: P) -> (i64, i64) { ((m.0 / self.cell).floor() as i64, (m.1 / self.cell).floor() as i64) }
+    fn span(&self, ring: &[P]) -> ((i64, i64), (i64, i64)) {
+        let ms: Vec<P> = ring.iter().map(|p| self.sheet.m(*p)).collect();
+        let lo = (ms.iter().map(|p| p.0).fold(f64::MAX, f64::min), ms.iter().map(|p| p.1).fold(f64::MAX, f64::min));
+        let hi = (ms.iter().map(|p| p.0).fold(f64::MIN, f64::max), ms.iter().map(|p| p.1).fold(f64::MIN, f64::max));
+        (self.key(lo), self.key(hi))
+    }
+    /// Outlines whose middle is in the nine cells about a point.
+    fn near(&self, m: P) -> impl Iterator<Item = &Row> {
+        let (cx, cy) = self.key(m);
         (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| (cx + dx, cy + dy))).filter_map(|k| self.grid.get(&k)).flatten().map(|i| &self.rows[*i])
     }
-    /// The height of the outline that holds this point, or failing that of the nearest one within 12 m of it
-    /// (the rule the Sausalito scenario used and checked against lidar).
-    fn at(&self, p: P) -> Option<f64> {
-        let m = self.sheet.m(p);
-        if let Some(r) = self.near(m).find(|r| inside(p, &r.1)) { return Some(r.2); }
-        self.near(m).map(|r| ((r.0 .0 - m.0).powi(2) + (r.0 .1 - m.1).powi(2), r.2)).filter(|d| d.0 <= 144.0).min_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).map(|d| d.1)
+    /// The height this source gives an outline of ours. Until 29 November 2026 the rule was the height of whichever
+    /// outline held our middle, which gave a wide low building the height of a tower standing on it (a two-storey
+    /// garage in San Francisco carried 115.7 m). Now the sizes must agree:
+    ///   1. an outline that holds our middle, or whose middle we hold, and is of like size (within two and a half
+    ///      times ours either way): the one closest in size;
+    ///   2. else an outline that holds our middle and is larger than that: we are a part of it;
+    ///   3. else the smaller outlines whose middles we hold, if together they cover a quarter of ours: their
+    ///      middle height, weighted by area;
+    ///   4. else, if something of theirs overlaps us and none of the above held, no height from this source;
+    ///   5. with nothing overlapping, the nearest middle within 12 m, if within four times our size (the rule the
+    ///      Sausalito scenario used and checked against lidar, now with the size test).
+    fn of(&self, ring: &[P]) -> Option<f64> {
+        let (mid, area) = (middle(ring), self.sheet.area_m2(ring).max(1.0));
+        let m = self.sheet.m(mid);
+        let like = |a: f64, k: f64| a > area / k && a < area * k;
+        let off = |r: &&Row| (r.area / area).ln().abs();
+        let closest = |v: &[&Row]| v.iter().filter(|r| like(r.area, 2.5)).min_by(|a, b| off(a).partial_cmp(&off(b)).unwrap()).map(|r| r.h);
+        let holders: Vec<&Row> = self.cover.get(&self.key(m)).into_iter().flatten().map(|i| &self.rows[*i]).filter(|r| inside(mid, &r.ring)).collect();
+        let (lo, hi) = self.span(ring);
+        let held: Vec<&Row> = (lo.0..=hi.0).flat_map(|x| (lo.1..=hi.1).map(move |y| (x, y))).filter_map(|k| self.grid.get(&k)).flatten().map(|i| &self.rows[*i]).filter(|r| inside(r.mid, ring)).collect();
+        if let Some(h) = closest(&holders).or(closest(&held)) { return Some(h); }
+        if let Some(r) = holders.iter().filter(|r| r.area >= area * 2.5).min_by(|a, b| a.area.partial_cmp(&b.area).unwrap()) { return Some(r.h); }
+        let mut small: Vec<&Row> = held.iter().filter(|r| r.area <= area / 2.5).copied().collect();
+        let sum: f64 = small.iter().map(|r| r.area).sum();
+        if sum >= area * 0.25 {
+            small.sort_by(|a, b| a.h.partial_cmp(&b.h).unwrap());
+            let mut run = 0.0;
+            for r in &small { run += r.area; if run >= sum / 2.0 { return Some(r.h); } }
+        }
+        if !holders.is_empty() || !held.is_empty() { return None; }
+        self.near(m).filter(|r| like(r.area, 4.0)).map(|r| ((r.m.0 - m.0).powi(2) + (r.m.1 - m.1).powi(2), r.h)).filter(|d| d.0 <= 144.0).min_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).map(|d| d.1)
     }
 }
 /// A height from nothing but what the building is called and how big its outline is. A declared guess.
@@ -473,9 +602,13 @@ fn massing(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     }
     // the order: a survey's measurement, the map's own height tag, the map's storey count, a machine's estimate
     for b in bs.iter_mut() {
-        let mid = middle(&b.ring);
-        let survey = others.iter().find(|o| o.0 == "survey").and_then(|o| o.1.at(mid));
-        let ml = others.iter().find(|o| o.0 == "ml").and_then(|o| o.1.at(mid));
+        let survey = others.iter().find(|o| o.0 == "survey").and_then(|o| o.1.of(&b.ring));
+        let ml = others.iter().find(|o| o.0 == "ml").and_then(|o| o.1.of(&b.ring));
+        // what the map itself states, as a height: a survey flown before a building went up reads the ground or
+        // what stood there before (San Francisco's 2010 lidar gives the 61-storey Salesforce Tower 0.2 m), so a
+        // survey height under half the stated one, less 3 m, gives way to the map
+        let stated = match b.from.as_deref() { Some("tag" | "levels") => b.h, _ => b.levels.map(|l| l * 3.0) };
+        let survey = survey.filter(|h| stated.map_or(true, |t| t < 2.0 * h + 6.0));
         let (h, f) = match (survey, b.from.as_deref(), ml) {
             (_, Some("survey"), _) => (b.h, Some("survey")),
             (Some(h), _, _) => (Some(h), Some("survey")),
@@ -491,7 +624,7 @@ fn massing(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
     let known = Finder::new(sheet, 150.0, &bs);
     for b in bs.iter_mut().filter(|b| b.h.is_none()) {
         let (m, area) = (sheet.m(middle(&b.ring)), sheet.area_m2(&b.ring));
-        let mut hs: Vec<f64> = known.near(m).filter(|r| (r.0 .0 - m.0).hypot(r.0 .1 - m.1) <= 150.0 && r.3 > area * 0.5 && r.3 < area * 2.0).map(|r| r.2).collect();
+        let mut hs: Vec<f64> = known.near(m).filter(|r| (r.m.0 - m.0).hypot(r.m.1 - m.1) <= 150.0 && r.area > area * 0.5 && r.area < area * 2.0).map(|r| r.h).collect();
         if hs.len() >= 3 && !matches!(b.kind.as_deref(), Some("garage" | "garages" | "shed" | "carport" | "roof" | "houseboat")) {
             hs.sort_by(|a, b| a.partial_cmp(b).unwrap());
             b.h = Some(hs[hs.len() / 2]); b.from = Some("neighbours".into());
@@ -504,7 +637,7 @@ fn massing(ctx: &mut Ctx, req: &Value) -> Result<String, String> {
         keywords: &["buildings", "heights", "massing", "3d", "vector"], related: &[("Overture Maps buildings", "https://docs.overturemaps.org/guides/buildings/")],
         kind: "derivation", public: true, extra: json!({ "esim:schema": "buildings-1" }) });
     put_buildings(ctx, coll, pid, pl, &bs, &base_licence, &names.join("; "), format!("Every building outline in {} with one height, from the sources held on {}. Outlines: {base}.", pl.title, today()),
-        "Heights by order of trust: survey, tag, levels, ml, neighbours, estimate. A height from another source is that of the outline holding this one's middle, else the nearest within 12 m.",
+        "Heights by order of trust: survey, tag, levels, ml, neighbours, estimate. A height from another source is that of its outline of like size at the same place (within two and a half times this one's area), else of a larger outline holding this one's middle, else the area-weighted middle height of smaller outlines inside this one, else the nearest of like size within 12 m. A survey height under half of what the map states for the building (its height tag or storeys) is set aside as older than the building.",
         from, None, req)
 }
 
@@ -700,14 +833,27 @@ mod tests {
         let back = building_of(&f).unwrap();
         assert_eq!(back.ring.len(), 4); assert_eq!(back.h, Some(7.3)); assert_eq!(back.from.as_deref(), Some("tag"));
     }
+    fn sq(x: f64, side: f64, h: f64) -> B { B { id: String::new(), ring: vec![(x, 0.0), (x + side, 0.0), (x + side, side), (x, side)], h: Some(h), from: None, levels: None, kind: None, name: None, extra: Map::new() } }
     #[test]
-    fn a_height_is_found_inside_or_close_by() {
-        let sheet = Sheet::at(0.0, 0.0);
-        let sq = |x: f64, h: f64| B { id: String::new(), ring: vec![(x, 0.0), (x + 0.0001, 0.0), (x + 0.0001, 0.0001), (x, 0.0001)], h: Some(h), from: None, levels: None, kind: None, name: None, extra: Map::new() };
-        let f = Finder::new(sheet, 60.0, &[sq(0.0, 5.0), sq(0.001, 20.0)]);
-        assert_eq!(f.at((0.00005, 0.00005)), Some(5.0));
-        assert_eq!(f.at((0.00105, 0.00005)), Some(20.0));
-        assert_eq!(f.at((0.00014, 0.00005)), Some(5.0));    // 10 m from the first one's middle
-        assert_eq!(f.at((0.0005, 0.0005)), None);
+    fn a_height_is_found_at_the_same_place_or_close_by() {
+        let f = Finder::new(Sheet::at(0.0, 0.0), 60.0, &[sq(0.0, 0.0001, 5.0), sq(0.001, 0.0001, 20.0)]);
+        assert_eq!(f.of(&sq(0.0, 0.0001, 0.0).ring), Some(5.0));
+        assert_eq!(f.of(&sq(0.001, 0.0001, 0.0).ring), Some(20.0));
+        assert_eq!(f.of(&sq(0.000105, 0.0001, 0.0).ring), Some(5.0));  // beside the first, middles under 12 m apart
+        assert_eq!(f.of(&sq(0.0005, 0.0001, 0.0).ring), None);
+    }
+    #[test]
+    fn a_podium_does_not_take_its_tower() {
+        // theirs: a tower 22 m square standing in the middle of a podium 110 m square, and nothing else
+        let tower = B { ring: vec![(0.0004, 0.0004), (0.0006, 0.0004), (0.0006, 0.0006), (0.0004, 0.0006)], ..sq(0.0, 0.0, 115.7) };
+        let f = Finder::new(Sheet::at(0.0, 0.0), 60.0, &[tower.clone()]);
+        assert_eq!(f.of(&sq(0.0, 0.001, 0.0).ring), None);              // our podium: the tower covers a twenty-fifth of it
+        assert_eq!(f.of(&tower.ring), Some(115.7));                     // our tower
+        // with their own podium outline as well, each of ours finds its like
+        let f = Finder::new(Sheet::at(0.0, 0.0), 60.0, &[tower.clone(), sq(0.0, 0.001, 9.0)]);
+        assert_eq!(f.of(&sq(0.0, 0.001, 0.0).ring), Some(9.0));
+        assert_eq!(f.of(&tower.ring), Some(115.7));
+        // a small part of ours inside a large outline of theirs takes its height
+        assert_eq!(f.of(&[(0.0001, 0.0001), (0.0002, 0.0001), (0.0002, 0.0002), (0.0001, 0.0002)]), Some(9.0));
     }
 }

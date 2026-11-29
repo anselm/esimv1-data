@@ -419,3 +419,75 @@ source_url = "https://registry.opendata.aws/noaa-hrrr-pds/"
 license = "other"
 terms = "US federal public domain."
 keywords = ["weather", "wind", "united states", "raster"]
+
+# ---- the rest of what the Bay Area model draws: the ground under the water, streams, vegetation, street trees ----
+
+[[want]]
+recipe = "file"
+collection = "elevation/noaa-dem-mosaic"
+kind = "snapshot"
+place = "san-francisco-bay"
+as = "elevation.tif"
+title = "NOAA NCEI elevation and bathymetry mosaic, cut to a window"
+description = "The height of the land and of the sea floor in one grid, in metres, as NOAA's National Centers for Environmental Information serves it from its mosaic of digital elevation models: a 32-bit GeoTIFF of 513 by 513 cells over the place's window, resampled bilinearly by the server. The mosaic joins surveys of different years and vertical datums; it is not a chart for navigation and holds no tide."
+from = "https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer/exportImage?bbox=-122.65%2C37.67%2C-122.27%2C37.95&bboxSR=4326&imageSR=4326&size=513%2C513&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&renderingRule=%7B%22rasterFunction%22%3A+%22None%22%7D&f=image&noDataInterpretation=esriNoDataMatchAny&adjustAspectRatio=false"
+source = "NOAA National Centers for Environmental Information, DEM Global Mosaic"
+source_url = "https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer"
+license = "other"
+terms = "A work of a US federal agency, in the public domain in the United States; NOAA asks to be credited."
+attribution = "NOAA National Centers for Environmental Information"
+keywords = ["elevation", "bathymetry", "dem", "raster"]
+
+[[want]]
+recipe = "arcgis-features"
+collection = "water/nhdplus-v2"
+place = "san-francisco-bay"
+as = "flowlines.geojson.gz"
+title = "NHDPlus V2 flowlines"
+description = "The stream network of the United States at medium resolution as EPA serves NHDPlus version 2: one line a reach, with its common identifier (`comid`), name, Strahler order, feature type (`ftype`: 460 a stream or river, 558 an artificial path through a water body, 566 a coastline, 336 a canal or ditch) and length. The lines are mapped channels, intermittent ones included; they are not measurements of water or flow. These are the source's own fields, not the water-1 schema of water/osm."
+url = "https://watersgeo.epa.gov/arcgis/rest/services/NHDPlus/NHDPlus/MapServer/2"
+id_field = "comid"
+class_field = "ftype"
+keep = ["comid", "gnis_name", "streamorder", "ftype", "fcode", "lengthkm"]
+source = "US Environmental Protection Agency and US Geological Survey, NHDPlus Version 2, through EPA WATERS"
+source_url = "https://www.epa.gov/waterdata/nhdplus-national-hydrography-dataset-plus"
+license = "other"
+terms = "A work of US federal agencies, in the public domain in the United States."
+attribution = "US EPA and USGS, NHDPlus V2"
+keywords = ["water", "streams", "hydrography", "vector"]
+
+[[want]]
+recipe = "arcgis-features"
+collection = "landcover/marin-fine-scale-vegetation"
+place = "san-francisco-bay"
+as = "vegetation.geojson.gz"
+max_offset = 0.0001
+title = "Marin County fine scale vegetation map"
+description = "Marin County's vegetation as mapped patches from 2018 imagery and 2019 lidar: each outline with its map class, its lifeform (forest, shrub, herbaceous, and so on), absolute cover and mean stand height in feet (-9999 where not measured). Read from the state wildlife agency's public copy (BIOS dataset ds2960), with outlines generalised by the server to a ten-thousandth of a degree, about ten metres, which suits drawing and not measuring areas. The map covers Marin only, so a wider window is empty outside the county."
+url = "https://services2.arcgis.com/Uq9r85Potqm3MfRV/ArcGIS/rest/services/biosds2960_fpu/FeatureServer/0"
+class_field = "LIFEFORM_18"
+keep = ["MAP_CLASS_18", "LIFEFORM_18", "FOREST_LIFEFORM_18", "ABS_COVER_19", "STAND_HT_MN_19"]
+source = "Tamalpais Lands Collaborative (One Tam) and Golden Gate National Parks Conservancy; mapped by Tukman Geospatial and Aerial Information Systems; served by California Department of Fish and Wildlife, BIOS ds2960"
+source_url = "https://filelib.wildlife.ca.gov/Public/BDB/GIS/BIOS/metadata/DS2960.html"
+license = "CC-BY-4.0"
+terms = "The state's metadata for ds2960 says: this work is licensed under Creative Commons Attribution 4.0 International (read 2026-11-28)."
+attribution = "Tamalpais Lands Collaborative (One Tam), Golden Gate National Parks Conservancy, Tukman Geospatial and Aerial Information Systems; via CDFW BIOS ds2960"
+keywords = ["vegetation", "landcover", "habitat", "vector"]
+
+[[want]]
+recipe = "arcgis-features"
+collection = "trees/sf-street-trees-2018"
+place = "san-francisco-bay"
+as = "trees.geojson.gz"
+oid_field = "FID"
+id_field = "TreeID"
+keep = ["TreeID", "qSpecies", "DBH", "PlantDate", "qLegalStatus"]
+title = "San Francisco street trees, a 2018 copy"
+description = "The street trees San Francisco's Public Works kept in its inventory, one point a tree, with species, trunk diameter at breast height in inches (`DBH`) and planting date where recorded. Read from a public ArcGIS copy last edited in 2018, not from the city's current list, so it is a historical inventory: trees planted or removed since are wrong here, and parks and private trees were never in it."
+url = "https://services.arcgis.com/V6ZHFr6zdgNZuVG0/arcgis/rest/services/Street_Trees/FeatureServer/0"
+source = "City and County of San Francisco, Public Works, Street Tree List; a public ArcGIS copy of 2018"
+source_url = "https://data.sfgov.org/City-Infrastructure/Street-Tree-List/tkzw-k3nq"
+license = "PDDL-1.0"
+terms = "The city publishes its Street Tree List under the Open Data Commons Public Domain Dedication and License; the copy read here is a public ArcGIS layer of that data which states no licence of its own."
+attribution = "City and County of San Francisco, Public Works"
+keywords = ["trees", "urban forest", "points"]

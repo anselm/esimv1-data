@@ -40,8 +40,39 @@ calculation should leave those buildings out or say that it used them.
 - `buildings/microsoft-ml`: outlines a model drew, with its height estimate where it gives one.
 - `buildings/<a city or county>`: surveyed outlines from an ArcGIS feature layer, where one is published.
 - `buildings/massing`: one set of outlines with a height on every one. The request names the outlines to use
-  (`base`, by default OpenStreetMap's) and may name a survey whose heights to prefer. A height borrowed from another
-  source is that of the outline which holds this one's middle, or failing that the nearest within 12 m.
+  (`base`, by default OpenStreetMap's) and may name a survey whose heights to prefer. How a height is borrowed from another
+  source is the next section.
+
+## Borrowing a height from another source's outline
+
+Two sources rarely draw the same building the same way, so a height has to be carried from their outline to ours.
+Since 29 November 2026 the sizes of the two outlines must agree, in this order:
+
+1. Their outline holds our middle, or we hold theirs, and its area is within two and a half times ours either way.
+   The closest in area wins.
+2. Otherwise their outline holds our middle and is larger than that: ours is a part of it and takes its height.
+3. Otherwise the smaller outlines of theirs whose middles lie inside ours, if together they cover a quarter of
+   ours: their middle height, weighted by area.
+4. Otherwise, if something of theirs overlaps ours, no height from that source.
+5. With nothing overlapping, the nearest middle within 12 m, if its area is within four times ours.
+
+Until that day the rule was only "the outline that holds our middle, else the nearest within 12 m". It gave a wide
+low building the height of a tower standing on it: in San Francisco the two-storey Golden Gateway Garage, the podium
+under One Maritime Plaza, carried the tower's 115.7 m. It also gave garden sheds the height of the house beside
+them. In the San Francisco Bay product about 5,900 small outlines (median area 14 m2) lost a borrowed Microsoft
+height this way and now carry a guess from their kind and size.
+
+A survey can also be older than the building. San Francisco's lidar was flown in 2010 and reads 0.2 m for the
+61-storey Salesforce Tower, finished in 2018. So a survey height under half of what the map itself states for the
+building (its `height` tag, or its storeys at 3 m each), less 3 m, is set aside and the map's statement is used.
+In the San Francisco Bay product this moved 109 buildings from `survey` to `tag` or `levels`. A building the map
+says nothing about has no such check, so a new building with no tags can still carry an old, low survey height.
+
+The other direction is not checked: 17 buildings there have a surveyed height more than three times what their
+mapped storeys would give, and whether the storeys or the match is wrong in each is not known.
+
+Products made before 29 November 2026 keep the heights they were made with. No other place's massing has been
+remade.
 
 A surveyed layer's row whose own identifier is empty is still a building and is named by its row number
 (`lacounty-palisades-2025:row/5121`). Until 28 November 2026 such rows were dropped without a word, which lost
@@ -70,8 +101,8 @@ orange and red guessed.*
 
 The Sausalito scenario compared Microsoft's estimates with one-metre lidar over 3,346 buildings: the estimates
 were 0.4 m low at the median, half were within 1.2 m and nine tenths within 3.3 m. That is one town on a hillside
-of houses. It says nothing certain about towers or about another country. The 12 m matching rule comes from the
-same work.
+of houses. It says nothing certain about towers or about another country. The 12 m distance in the matching rule comes from the
+same work; the size tests added on 29 November 2026 have not been checked against lidar.
 
 The `neighbours` and `estimate` rules have not been checked against anything.
 
