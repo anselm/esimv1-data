@@ -96,8 +96,8 @@ a {{ color:var(--accent); }}
 code {{ font:13px ui-monospace, SFMono-Regular, Menlo, monospace; }}
 code.wrap {{ word-break:break-all; }}
 .items {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:10px; margin:10px 0; }}
-.item {{ display:flex; gap:10px; background:var(--card); border-radius:4px; padding:8px; font-size:14px; }}
-.item img {{ width:84px; height:84px; object-fit:cover; border-radius:3px; display:block; }}
+.item {{ display:flex; flex-direction:column; gap:8px; background:var(--card); border-radius:4px; padding:8px; font-size:14px; }}
+.item img {{ width:100%; aspect-ratio:3/2; object-fit:cover; border-radius:3px; display:block; background:#15171a; }}
 .n {{ font-variant-numeric:tabular-nums; }}
 dl {{ display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; max-width:72ch; margin:14px 0; font-size:14px; }}
 dt {{ font-weight:600; }} dd {{ margin:0; color:var(--dim); }}
