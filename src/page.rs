@@ -1,4 +1,5 @@
-//! The catalogue as one static page, written into the store beside the JSON. No script, no server.
+//! The catalogue as one static page, written into the store beside the JSON. No server. The page is whole without
+//! its scripts; they add a search box, a filter by place and a small globe of the places (src/page/).
 
 use crate::stac::{Catalog, PLANES};
 use serde_json::Value;
@@ -58,8 +59,8 @@ pub fn render(cat: &Catalog) -> String {
                     if public && plane == "buildings" { if let Some(h) = i["assets"]["data"]["href"].as_str() { files.push_str(&format!("<a href=\"view/massing.html?src=../{dir}/{}\">3D</a> ", h.trim_start_matches("./"))); } }
                     let q = &p["esim:quality"]["height_source"];
                     let heights = q.as_object().map(|o| o.iter().map(|(k, v)| format!("{k} {}", thousands(v.as_u64().unwrap_or(0)))).collect::<Vec<_>>().join(", ")).unwrap_or_default();
-                    body.push_str(&format!("<div class=\"item\">{thumb}<div><b>{}</b><br><span class=\"dim\">{}</span><br>{}{}<br>{files}<a class=\"dim\" href=\"{dir}/{}.json\">item</a></div></div>",
-                        esc(st(p, "title")), esc(st(p, "description")),
+                    body.push_str(&format!("<div class=\"item\" data-place=\"{}\">{thumb}<div><b>{}</b><br><span class=\"dim\">{}</span><br>{}{}<br>{files}<a class=\"dim\" href=\"{dir}/{}.json\">item</a></div></div>",
+                        esc(st(p, "esim:place")), esc(st(p, "title")), esc(st(p, "description")),
                         p["esim:features"].as_u64().map(|n| format!("<span class=\"n\">{}</span> features", thousands(n))).unwrap_or_default(),
                         if heights.is_empty() { String::new() } else { format!("<br><span class=\"dim\">heights from: {}</span>", esc(&heights)) }, esc(st(i, "id"))));
                 }
@@ -70,6 +71,11 @@ pub fn render(cat: &Catalog) -> String {
         body.push_str("</section>");
     }
     let places = cat.places.iter().map(|(id, p)| format!("<a href=\"places/{id}/catalog.json\">{}</a>", esc(st(p, "title")))).collect::<Vec<_>>().join(" · ");
+    // what the scripts need to know of the places: where each is and how many products it has
+    let count = |id: &str| cat.colls.values().flat_map(|c| c.items.values()).filter(|i| st(&i["properties"], "esim:place") == id).count();
+    let places_json = serde_json::to_string(&cat.places.iter().map(|(id, p)| serde_json::json!({ "id": id, "title": st(p, "title"), "bbox": p["bbox"], "n": count(id) })).collect::<Vec<_>>()).unwrap().replace("</", "<\\/");
+    // the newest country outlines held, for the globe
+    let outlines = cat.colls.get("outlines/natural-earth-110m-countries").and_then(|c| c.items.values().last()).and_then(|i| Some(format!("{}/{}", st(&i["properties"], "esim:dir"), i["assets"]["data"]["href"].as_str()?.trim_start_matches("./")))).unwrap_or_default();
     format!(r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>esimv1 data</title>
 <style>
@@ -96,18 +102,37 @@ code.wrap {{ word-break:break-all; }}
 .n {{ font-variant-numeric:tabular-nums; }}
 dl {{ display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; max-width:72ch; margin:14px 0; font-size:14px; }}
 dt {{ font-weight:600; }} dd {{ margin:0; color:var(--dim); }}
+{css}
 </style></head><body><main>
+<div class="top"><div>
 <h1>esimv1 data</h1>
-<p>Small data products made from open sources, for simulations of whole places: building outlines with heights, roads, reference tables, records of events. Each product is made for a named place, has a fixed address here, states its source and terms, and carries a checksum.</p>
+<p>Small data products made from open sources, for simulations of whole places: building outlines with heights, roads, elevation, vegetation, reference tables, records of events. Each product is made for a named place, has a fixed address here, states its source and terms, and carries a checksum.</p>
 <p class="dim">{n} products, {total}. This page is a view of a <a href="https://stacspec.org/">STAC</a> catalogue whose root is <a href="catalog.json">catalog.json</a>; tools that read STAC can open it. Made with <a href="https://github.com/anselm/esimv1-data">esimv1-data</a>, which anyone can run to keep a store of their own.</p>
-<p class="dim">Places: {places}</p>
+<p class="dim">Each place as a catalogue: {places}</p>
+</div>
+<div id="globe" data-outlines="{outlines}" aria-label="A globe of the places held; a click on a place lists its products, a click elsewhere asks what holds that point"><div class="cap">drag to turn · click a place or a point</div></div>
+</div>
+<div class="find" role="search">
+<input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search: a place, a kind of data, a source, or a point as lat, lon" aria-label="Search the products">
+<div class="chips" aria-label="Places"></div>
+<p id="status" class="dim" aria-live="polite"></p>
+</div>
+{body}
+<section><h2>Kinds of product</h2>
 <dl>
 <dt>snapshot</dt><dd>An answer from a source that changes, kept under the day it was taken. It is never changed; a newer answer is a new product with a newer date.</dd>
 <dt>derivation</dt><dd>Computed from products held here, which it names.</dd>
 <dt>record</dt><dd>A file someone prepared and deposited.</dd>
 <dt>upstream</dt><dd>Files a third party already serves well. Listed with their address; nothing is copied.</dd>
 </dl>
-{body}
-</main></body></html>
-"#, n = thousands(n_items), total = size(total), places = places, body = body)
+</section>
+</main>
+<script type="application/json" id="places">{places_json}</script>
+<script>{browse}</script>
+<script type="importmap">{importmap}</script>
+<script type="module">{globe}</script>
+</body></html>
+"#, n = thousands(n_items), total = size(total), places = places, body = body, places_json = places_json, outlines = esc(&outlines),
+        css = include_str!("page/browse.css"), browse = include_str!("page/browse.js"), globe = include_str!("page/globe.js"),
+        importmap = r#"{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }"#)
 }

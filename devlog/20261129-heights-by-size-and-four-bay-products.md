@@ -46,3 +46,15 @@ with the fields asked for, and keeps the source's own field names. With it and t
 
 Not done: the elevation grid is the size the Bay model asked for, not a general product; the streams do not follow
 the `water-1` schema; the tree copy is nine years old and the city's current list was not read.
+
+## A globe and a search on the catalogue page (later the same day)
+
+Anselm: "I would like that globe on the data site and also a simple user search", and that the store also answer at
+data.digitaltwins.wiki. The page (`src/page.rs`, with `src/page/browse.js`, `globe.js`, `browse.css` built into it)
+is still one static file and is whole without its scripts. They add: a search box that hides what does not match
+(every word must appear in a product's or its collection's text; `lat, lon` asks which places hold a point), a
+button a place, and a small globe (three.js from a CDN, country outlines from the store's own Natural Earth product)
+on which a click on a place filters to it and a click elsewhere asks about that point. The filter is kept in the
+address (`?q=`, `?place=`). Looked at in light, dark and at phone width. Not done: the search knows only the words
+on the page, not the fields inside a product; a point is matched against the places' windows, so a world table is
+never a hit for a point.
