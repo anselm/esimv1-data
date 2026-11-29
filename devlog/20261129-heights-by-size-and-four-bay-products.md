@@ -51,10 +51,12 @@ the `water-1` schema; the tree copy is nine years old and the city's current lis
 
 Anselm: "I would like that globe on the data site and also a simple user search", and that the store also answer at
 data.digitaltwins.wiki. The page (`src/page.rs`, with `src/page/browse.js`, `globe.js`, `browse.css` built into it)
-is still one static file and is whole without its scripts. They add: a search box that hides what does not match
-(every word must appear in a product's or its collection's text; `lat, lon` asks which places hold a point), a
-button a place, and a small globe (three.js from a CDN, country outlines from the store's own Natural Earth product)
-on which a click on a place filters to it and a click elsewhere asks about that point. The filter is kept in the
-address (`?q=`, `?place=`). Looked at in light, dark and at phone width. Not done: the search knows only the words
+is still one static file and is whole without its scripts. They add a search box that hides what does not match
+(every word must appear in a product's or its collection's text; `lat, lon` asks which places hold a point) and a
+button a place. A first small globe with outlines, clickable, was built and replaced within the hour on his word ("I
+liked that globe that was half visible - there is one on esimv1.exe.xyz"): the globe is now the esimv1 front page's
+turning Earth, half off the right edge behind the page, with a light at each place, turning to a chosen place or a
+searched point. It takes no clicks. Its picture, `view/earth.jpg`, is NASA's Blue Marble. The filter is kept in the
+address (`?q=`, `?place=`). Looked at in light, dark and at phone width. Not done: a point cannot be picked on the globe, only typed; the search knows only the words
 on the page, not the fields inside a product; a point is matched against the places' windows, so a world table is
 never a hit for a point.

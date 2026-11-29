@@ -206,6 +206,8 @@ impl Catalog {
             "esim:collections": self.colls.keys().collect::<Vec<_>>(), "esim:updated": today(), "links": root_links }))?;
         // the one-file 3D reader the page links each buildings product to
         store.put("view/massing.html", include_str!("../examples/massing.html").as_bytes(), "text/html; charset=utf-8")?;
+        // the picture of the Earth the page's globe wears: NASA's Blue Marble, public domain
+        store.put("view/earth.jpg", include_bytes!("page/earth.jpg"), "image/jpeg")?;
         store.put("index.html", crate::page::render(self).as_bytes(), "text/html; charset=utf-8")
     }
 

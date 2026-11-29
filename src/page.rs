@@ -1,5 +1,6 @@
 //! The catalogue as one static page, written into the store beside the JSON. No server. The page is whole without
-//! its scripts; they add a search box, a filter by place and a small globe of the places (src/page/).
+//! its scripts; they add a search box, a filter by place and, behind the page, the turning Earth of the esimv1 front page with a
+//! light at each place (src/page/).
 
 use crate::stac::{Catalog, PLANES};
 use serde_json::Value;
@@ -74,8 +75,6 @@ pub fn render(cat: &Catalog) -> String {
     // what the scripts need to know of the places: where each is and how many products it has
     let count = |id: &str| cat.colls.values().flat_map(|c| c.items.values()).filter(|i| st(&i["properties"], "esim:place") == id).count();
     let places_json = serde_json::to_string(&cat.places.iter().map(|(id, p)| serde_json::json!({ "id": id, "title": st(p, "title"), "bbox": p["bbox"], "n": count(id) })).collect::<Vec<_>>()).unwrap().replace("</", "<\\/");
-    // the newest country outlines held, for the globe
-    let outlines = cat.colls.get("outlines/natural-earth-110m-countries").and_then(|c| c.items.values().last()).and_then(|i| Some(format!("{}/{}", st(&i["properties"], "esim:dir"), i["assets"]["data"]["href"].as_str()?.trim_start_matches("./")))).unwrap_or_default();
     format!(r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>esimv1 data</title>
 <style>
@@ -104,13 +103,12 @@ dl {{ display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; max-wid
 dt {{ font-weight:600; }} dd {{ margin:0; color:var(--dim); }}
 {css}
 </style></head><body><main>
-<div class="top"><div>
+<div id="globe" data-earth="view/earth.jpg" aria-hidden="true"></div>
+<div class="intro">
 <h1>esimv1 data</h1>
 <p>Small data products made from open sources, for simulations of whole places: building outlines with heights, roads, elevation, vegetation, reference tables, records of events. Each product is made for a named place, has a fixed address here, states its source and terms, and carries a checksum.</p>
 <p class="dim">{n} products, {total}. This page is a view of a <a href="https://stacspec.org/">STAC</a> catalogue whose root is <a href="catalog.json">catalog.json</a>; tools that read STAC can open it. Made with <a href="https://github.com/anselm/esimv1-data">esimv1-data</a>, which anyone can run to keep a store of their own.</p>
 <p class="dim">Each place as a catalogue: {places}</p>
-</div>
-<div id="globe" data-outlines="{outlines}" aria-label="A globe of the places held; a click on a place lists its products, a click elsewhere asks what holds that point"><div class="cap">drag to turn · click a place or a point</div></div>
 </div>
 <div class="find" role="search">
 <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search: a place, a kind of data, a source, or a point as lat, lon" aria-label="Search the products">
@@ -132,7 +130,7 @@ dt {{ font-weight:600; }} dd {{ margin:0; color:var(--dim); }}
 <script type="importmap">{importmap}</script>
 <script type="module">{globe}</script>
 </body></html>
-"#, n = thousands(n_items), total = size(total), places = places, body = body, places_json = places_json, outlines = esc(&outlines),
+"#, n = thousands(n_items), total = size(total), places = places, body = body, places_json = places_json,
         css = include_str!("page/browse.css"), browse = include_str!("page/browse.js"), globe = include_str!("page/globe.js"),
         importmap = r#"{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }"#)
 }
