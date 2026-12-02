@@ -89,7 +89,7 @@ An address is `<plane>/<source>/<place>/<date>/<file>`.
 No address contains a version of this tool, a scenario's name, a person's name or a server's name.
 
 A product with no place (a global table) is `<plane>/<source>/<date>/<file>`. Three top-level names are not
-planes and are reserved: `places/` (a catalogue of items by place), `view/` (pages that read products, such as
+planes and are reserved: `places/` (a catalogue of items by place, with the regions places lie within under `places/regions/`; see regions.md), `view/` (pages that read products, such as
 the 3D building view) and the root's own `catalog.json` and `index.html`.
 
 The planes on 28 November 2026: `buildings`, `roads`, `names`, `shore`, `water`, `outlines`, `elevation`,

@@ -8,47 +8,221 @@
 id = "sausalito"
 title = "Sausalito, California"
 window = [37.8364, 37.8908, -122.5307, -122.4620]
+within = ["us-ca-marin", "bay-area"]
 build = ["osm-buildings", "osm-roads", "osm-names", "osm-shore", "osm-water", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "nicasio"
 title = "Nicasio Valley, California"
 window = [37.97, 38.08, -122.79, -122.61]
+within = ["us-ca-marin", "bay-area"]
 build = ["osm-buildings", "osm-roads", "osm-names", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "half-moon-bay"
 title = "Half Moon Bay, California"
 window = [37.42, 37.52, -122.52, -122.42]
+within = ["us-ca-san-mateo", "bay-area"]
 build = ["osm-buildings", "osm-roads", "osm-names", "osm-shore", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "pacific-palisades"
 title = "Pacific Palisades, California"
 window = [34.0, 34.16, -118.72, -118.46]
+within = ["us-ca-los-angeles", "southern-california"]
 build = ["osm-buildings", "osm-roads", "osm-names", "microsoft-buildings"]
 
 [[place]]
 id = "fort-mcmurray"
 title = "Fort McMurray, Alberta"
 window = [56.55, 56.85, -111.75, -111.15]
+within = ["ca-ab-wood-buffalo"]
 build = ["osm-buildings", "osm-roads", "osm-names", "microsoft-buildings", "massing"]
 
 [[place]]
 id = "portland"
 title = "Portland, Oregon"
 window = [45.43, 45.66, -122.85, -122.47]
+within = ["us-or-multnomah", "us-or-washington", "us-or-clackamas", "us-wa-clark", "cascadia"]
 build = ["osm-roads", "osm-names", "osm-buildings", "microsoft-buildings"]
 
 [[place]]
 id = "san-francisco-bay"
 title = "San Francisco Bay: the city, the Golden Gate, southern Marin and the Oakland shore"
 window = [37.67, 37.95, -122.65, -122.27]
+within = ["us-ca-san-francisco", "us-ca-marin", "us-ca-alameda", "us-ca-contra-costa", "us-ca-san-mateo", "bay-area"]
 build = ["osm-roads", "osm-names", "osm-shore", "osm-water", "osm-buildings", "microsoft-buildings"]
 
 # ---- a county's surveyed footprints, in the same schema as the others ----
 # The county states no licence on this layer and a sibling layer claims copyright, so it is listed and its bytes
 # stay in the builder's own store. Anyone can rebuild them from this request.
+
+# ---- regions: the named areas that places lie within, from the widest down (docs/regions.md) ----
+# A place lists the narrowest regions it lies in or overlaps, the main one first; everything wider follows from the
+# regions' own `within`. `scheme` is formal (a government's own unit; the id is its ISO 3166 code where it has one,
+# then the unit's name) or colloquial (a name people use, with no official edge). `rank` is major, country, area or
+# subarea. A region's id, like a place's, is chosen once.
+
+[[region]]
+id = "north-america"
+title = "North America"
+rank = "major"
+scheme = "colloquial"
+
+[[region]]
+id = "us"
+title = "United States"
+rank = "country"
+scheme = "formal"
+within = ["north-america"]
+aliases = ["USA", "United States of America", "America"]
+code = "US"
+
+[[region]]
+id = "ca"
+title = "Canada"
+rank = "country"
+scheme = "formal"
+within = ["north-america"]
+code = "CA"
+
+[[region]]
+id = "us-ca"
+title = "California"
+rank = "area"
+scheme = "formal"
+within = ["us"]
+code = "US-CA"
+
+[[region]]
+id = "us-or"
+title = "Oregon"
+rank = "area"
+scheme = "formal"
+within = ["us"]
+code = "US-OR"
+
+[[region]]
+id = "us-wa"
+title = "Washington"
+rank = "area"
+scheme = "formal"
+within = ["us"]
+aliases = ["Washington State"]
+code = "US-WA"
+
+[[region]]
+id = "ca-ab"
+title = "Alberta"
+rank = "area"
+scheme = "formal"
+within = ["ca"]
+code = "CA-AB"
+
+[[region]]
+id = "us-ca-marin"
+title = "Marin County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-ca"]
+
+[[region]]
+id = "us-ca-san-francisco"
+title = "San Francisco"
+rank = "subarea"
+scheme = "formal"
+within = ["us-ca"]
+aliases = ["SF", "City and County of San Francisco"]
+
+[[region]]
+id = "us-ca-san-mateo"
+title = "San Mateo County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-ca"]
+
+[[region]]
+id = "us-ca-alameda"
+title = "Alameda County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-ca"]
+
+[[region]]
+id = "us-ca-contra-costa"
+title = "Contra Costa County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-ca"]
+
+[[region]]
+id = "us-ca-los-angeles"
+title = "Los Angeles County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-ca"]
+aliases = ["LA County"]
+
+[[region]]
+id = "us-or-multnomah"
+title = "Multnomah County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-or"]
+
+[[region]]
+id = "us-or-washington"
+title = "Washington County, Oregon"
+rank = "subarea"
+scheme = "formal"
+within = ["us-or"]
+
+[[region]]
+id = "us-or-clackamas"
+title = "Clackamas County"
+rank = "subarea"
+scheme = "formal"
+within = ["us-or"]
+
+[[region]]
+id = "us-wa-clark"
+title = "Clark County, Washington"
+rank = "subarea"
+scheme = "formal"
+within = ["us-wa"]
+
+[[region]]
+id = "ca-ab-wood-buffalo"
+title = "Regional Municipality of Wood Buffalo"
+rank = "subarea"
+scheme = "formal"
+within = ["ca-ab"]
+aliases = ["Wood Buffalo"]
+
+[[region]]
+id = "cascadia"
+title = "Cascadia"
+rank = "area"
+scheme = "colloquial"
+within = ["north-america"]
+aliases = ["Pacific Northwest", "PNW"]
+
+[[region]]
+id = "southern-california"
+title = "Southern California"
+rank = "area"
+scheme = "colloquial"
+within = ["us-ca"]
+aliases = ["SoCal"]
+
+[[region]]
+id = "bay-area"
+title = "San Francisco Bay Area"
+rank = "area"
+scheme = "colloquial"
+within = ["us-ca"]
+aliases = ["Bay Area", "SF Bay Area"]
+
 
 [[want]]
 recipe = "arcgis-buildings"

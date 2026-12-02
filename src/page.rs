@@ -52,8 +52,9 @@ pub fn render(cat: &Catalog) -> String {
             }
         }
     }
-    let places: Vec<Value> = cat.places.iter().map(|(id, p)| json!({ "id": id, "title": st(p, "title"), "bbox": p["bbox"] })).collect();
-    let data = serde_json::to_string(&json!({ "places": places, "colls": coll_meta, "products": products })).unwrap().replace("</", "<\\/");
+    let places: Vec<Value> = cat.places.iter().map(|(id, p)| json!({ "id": id, "title": st(p, "title"), "bbox": p["bbox"], "w": p["within"] })).collect();
+    let regions: serde_json::Map<String, Value> = cat.regions.iter().map(|(id, r)| (id.clone(), json!({ "t": r["title"], "r": r["rank"], "s": r["scheme"], "w": r["within"], "a": r["aliases"] }))).collect();
+    let data = serde_json::to_string(&json!({ "places": places, "regions": regions, "colls": coll_meta, "products": products })).unwrap().replace("</", "<\\/");
     format!(r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terrestrial simulation data warehouse</title>
 <style>
@@ -73,11 +74,12 @@ code {{ font:13px ui-monospace, SFMono-Regular, Menlo, monospace; }}
 <div id="globe" data-earth="view/earth.jpg" aria-hidden="true"></div>
 <div class="col">
 <h1>Terrestrial simulation data warehouse</h1>
-<p class="dim">{n} products for {np} places, {total}. A <a href="https://stacspec.org/">STAC</a> catalogue: <a href="catalog.json">catalog.json</a>. Source: <a href="https://github.com/anselm/esimv1-data">github.com/anselm/esimv1-data</a>.</p>
+<p class="dim">{n} products for {np} places, {total}. A <a href="https://stacspec.org/">STAC</a> catalogue: <a href="catalog.json">catalog.json</a>. Source: <a href="https://github.com/anselm/esimv1-data">github.com/anselm/esimv1-data</a>. <a href="faq.html">Questions</a>.</p>
 <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search" aria-label="Search the products">
 <p id="status" class="dim" aria-live="polite"></p>
 <div id="list"></div>
 <noscript><p>The list needs scripts. Without them, the catalogue is <a href="catalog.json">catalog.json</a> and the places are in <a href="places/catalog.json">places/catalog.json</a>.</p></noscript>
+<details class="colls" id="regions" hidden><summary></summary><ul></ul></details>
 <details class="colls"><summary>{nc} collections, by kind of data</summary>
 <ul>{colls}</ul>
 <p class="dim">A <b>snapshot</b> is an answer from a source that changes, kept under the day it was taken and never changed. A <b>derivation</b> is computed from products held here, which it names. A <b>record</b> is a file someone prepared and deposited. An <b>upstream</b> collection lists files a third party already serves; nothing is copied.</p>

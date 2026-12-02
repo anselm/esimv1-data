@@ -50,20 +50,30 @@ fn main() {
 }
 
 /// The list: places, what to build for each, and other requests.
-fn read_list(file: &str) -> Result<(BTreeMap<String, Place>, Vec<serde_json::Value>), String> {
+/// A place may say which regions it lies `within`; `[[region]]` tables name those regions and what each lies within
+/// in turn (see docs/regions.md). The third value is the places' `within` lists and the regions, for the catalogue.
+fn read_list(file: &str) -> Result<(BTreeMap<String, Place>, Vec<serde_json::Value>, (BTreeMap<String, serde_json::Value>, BTreeMap<String, serde_json::Value>)), String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let doc: toml::Value = toml::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     let doc = serde_json::to_value(&doc).map_err(|e| e.to_string())?;
     let (mut places, mut wants) = (BTreeMap::new(), Vec::new());
+    let (mut within, mut regions) = (BTreeMap::new(), BTreeMap::new());
+    for r in doc["region"].as_array().cloned().unwrap_or_default() {
+        let id = r["id"].as_str().ok_or("a region needs an id")?.to_string();
+        if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') { return Err(format!("{id}: a region id is lower-case letters, digits and hyphens")); }
+        let mut r = r; r.as_object_mut().unwrap().remove("id");
+        regions.insert(id, r);
+    }
     for p in doc["place"].as_array().cloned().unwrap_or_default() {
         let id = p["id"].as_str().ok_or("a place needs an id")?.to_string();
         if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') { return Err(format!("{id}: a place id is lower-case letters, digits and hyphens")); }
         let w: Vec<f64> = p["window"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
         places.insert(id.clone(), Place { title: p["title"].as_str().unwrap_or(&id).to_string(), window: tile::Window::from(&w).map_err(|e| format!("{id}: {e}"))? });
+        within.insert(id.clone(), p.get("within").cloned().unwrap_or(serde_json::json!([])));
         for r in p["build"].as_array().cloned().unwrap_or_default() { wants.push(serde_json::json!({ "recipe": r, "place": id })); }
     }
     wants.extend(doc["want"].as_array().cloned().unwrap_or_default());
-    Ok((places, wants))
+    Ok((places, wants, (within, regions)))
 }
 
 fn real() -> Result<(), String> {
@@ -74,8 +84,8 @@ fn real() -> Result<(), String> {
         Some("build") => {
             let store = Store::open(&spec)?;
             let mut cat = Catalog::load(&store)?;
-            let (places, wants) = read_list(a.opt.get("list").map(|s| s.as_str()).unwrap_or("products.toml"))?;
-            for (id, p) in &places { cat.places.insert(id.clone(), serde_json::json!({ "title": p.title, "bbox": p.window.bbox() })); }
+            let (places, wants, topo) = read_list(a.opt.get("list").map(|s| s.as_str()).unwrap_or("products.toml"))?;
+            cat.take_places(&places, topo)?;
             let cache = std::path::PathBuf::from(std::env::var("ESIM_DATA_CACHE").unwrap_or_else(|_| "cache".into()));
             let (mut failed, mut done) = (0, 0);
             for req in wants {
@@ -92,7 +102,13 @@ fn real() -> Result<(), String> {
             eprintln!("{done} requests met, {failed} failed; store {}", store.name());
             if failed > 0 { return Err(format!("{failed} requests failed")); }
         }
-        Some("index") => { let store = Store::open(&spec)?; Catalog::load(&store)?.save(&store)?; }
+        Some("index") => {
+            let store = Store::open(&spec)?;
+            let mut cat = Catalog::load(&store)?;
+            // with --list, the places and regions of the list are taken first, so a change to them needs no build
+            if let Some(list) = a.opt.get("list") { let (places, _, topo) = read_list(list)?; cat.take_places(&places, topo)?; }
+            cat.save(&store)?;
+        }
         Some("list") => {
             let cat = Catalog::load(&Store::open(&spec)?)?;
             for (path, c) in &cat.colls {

@@ -13,8 +13,12 @@ summary .dim { margin-left:6px; }
 .rows { margin:0 0 12px; padding:0 0 0 14px; list-style:none; font-size:14px; }
 .rows li { padding:3px 0; }
 .rows li > * { margin-right:8px; }
+.rows li.dim { padding-top:6px; }
+#status .more { padding:0; }
 .more { font:inherit; font-size:13px; color:var(--accent); background:none; border:0; padding:8px 0; cursor:pointer; text-decoration:underline; }
-.colls { margin-top:36px; }
+.colls { margin-top:0; }
+#list + noscript + .colls, #regions { margin-top:36px; }
+#regions + .colls { margin-top:0; }
 .colls ul { list-style:none; margin:0 0 10px; padding:0 0 0 14px; font-size:14px; }
 .colls li { padding:2px 0; }
 [hidden] { display:none !important; }

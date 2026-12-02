@@ -7,6 +7,7 @@
 //!   <plane>/<source>/items.json                    every item of the collection in one GeoJSON file
 //!   <plane>/<source>/<place>/<date>/<id>.json      an item: one product, with its files beside it
 //!   places/<place>/catalog.json                    a place: everything held for it, across planes
+//!   places/regions/<region>/catalog.json           a region: the regions and places within it (docs/regions.md)
 //!
 //! An item is never changed once written. A newer answer is a new item with a newer date.
 
@@ -36,7 +37,13 @@ pub const PLANES: &[(&str, &str, &str)] = &[
 
 pub struct Coll { pub meta: Value, pub items: BTreeMap<String, Value> }
 #[derive(Default)]
-pub struct Catalog { pub colls: BTreeMap<String, Coll>, pub places: BTreeMap<String, Value> }
+pub struct Catalog { pub colls: BTreeMap<String, Coll>, pub places: BTreeMap<String, Value>,
+    /// Named regions that places lie within: id to { title, rank, scheme, within, aliases, code }. docs/regions.md.
+    pub regions: BTreeMap<String, Value> }
+
+/// The ranks of a region, widest first. The four are those of github.com/DiveSight/dive-topology.
+pub const RANKS: &[&str] = &["major", "country", "area", "subarea"];
+fn strs(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() }
 
 /// What a recipe says about the collection it writes into.
 pub struct CollMeta<'a> {
@@ -96,6 +103,10 @@ impl Catalog {
             let v: Value = serde_json::from_slice(&b).map_err(|e| format!("places/places.json: {e}"))?;
             for (k, p) in v.as_object().cloned().unwrap_or_default() { c.places.insert(k, p); }
         }
+        if let Some(b) = store.get("places/regions.json")? {
+            let v: Value = serde_json::from_slice(&b).map_err(|e| format!("places/regions.json: {e}"))?;
+            for (k, r) in v.as_object().cloned().unwrap_or_default() { c.regions.insert(k, r); }
+        }
         Ok(c)
     }
 
@@ -151,6 +162,40 @@ impl Catalog {
         Ok(path)
     }
 
+    /// Take the places of a list, with the regions each lies within, and the list's regions. The regions of the list
+    /// replace those held; every `within` must name a region, and no region may lie within itself.
+    pub fn take_places(&mut self, places: &BTreeMap<String, crate::recipes::Place>, topo: (BTreeMap<String, Value>, BTreeMap<String, Value>)) -> Result<(), String> {
+        let (within, regions) = topo;
+        for (id, r) in &regions {
+            if !RANKS.contains(&r["rank"].as_str().unwrap_or("")) { return Err(format!("region {id}: rank is one of {}", RANKS.join(", "))); }
+            if !["formal", "colloquial"].contains(&r["scheme"].as_str().unwrap_or("")) { return Err(format!("region {id}: scheme is formal or colloquial")); }
+            if r["title"].as_str().is_none() { return Err(format!("region {id}: needs a title")); }
+            for w in strs(&r["within"]) { if !regions.contains_key(&w) { return Err(format!("region {id}: within {w}, which is not a region in the list")); } }
+            if regions.contains_key(id) && places.contains_key(id) { return Err(format!("{id} is both a place and a region")); }
+        }
+        self.regions = regions;
+        for id in self.regions.keys() { if self.above(&strs(&self.regions[id]["within"])).contains(id) { return Err(format!("region {id} lies within itself")); } }
+        for (id, p) in places {
+            let w = strs(&within[id]);
+            for r in &w { if !self.regions.contains_key(r) { return Err(format!("place {id}: within {r}, which is not a region in the list")); } }
+            self.places.insert(id.clone(), json!({ "title": p.title, "bbox": p.window.bbox(), "within": w }));
+        }
+        Ok(())
+    }
+
+    /// The regions named and every region above them, each once, narrowest rank first.
+    pub fn above(&self, direct: &[String]) -> Vec<String> {
+        let (mut out, mut todo): (Vec<String>, Vec<String>) = (Vec::new(), direct.to_vec());
+        while let Some(id) = todo.pop() {
+            if out.contains(&id) || !self.regions.contains_key(&id) { continue; }
+            todo.extend(strs(&self.regions[&id]["within"]));
+            out.push(id);
+        }
+        let rank = |id: &String| RANKS.iter().position(|r| Some(*r) == self.regions[id]["rank"].as_str()).unwrap_or(0);
+        out.sort_by_key(|id| (std::cmp::Reverse(rank(id)), self.regions[id]["scheme"].as_str() != Some("formal"), id.clone()));
+        out
+    }
+
     /// Write every listing: collections, planes, places, the root and the page. Items themselves are written once, when made.
     pub fn save(&self, store: &Store) -> Result<(), String> {
         let put = |path: &str, v: &Value| store.put(path, serde_json::to_string_pretty(v).unwrap().as_bytes(), "application/json");
@@ -186,28 +231,60 @@ impl Catalog {
         }
         // a place gathers items across planes; the same items stay in their collections
         let mut place_links = vec![link("root", "places", "catalog.json", None), link("parent", "places", "catalog.json", None)];
+        let bbox_of = |p: &Value| -> Option<[f64; 4]> { let b: Vec<f64> = p["bbox"].as_array()?.iter().filter_map(|x| x.as_f64()).collect(); (b.len() == 4).then(|| [b[0], b[1], b[2], b[3]]) };
         for (id, p) in &self.places {
             let dir = format!("places/{id}");
-            let mut links = vec![link("root", &dir, "catalog.json", None), link("parent", &dir, "places/catalog.json", None)];
+            let within = strs(&p["within"]);
+            // the catalogue above a place is its first region; a place in no region hangs from the list of places
+            let up = within.first().map(|r| format!("places/regions/{r}/catalog.json")).unwrap_or("places/catalog.json".into());
+            let mut links = vec![link("root", &dir, "catalog.json", None), link("parent", &dir, &up, None)];
+            for r in within.iter().skip(1) { links.push(link("related", &dir, &format!("places/regions/{r}/catalog.json"), self.regions[r]["title"].as_str())); }
+            // another place whose window holds this one whole
+            let inside: Vec<&String> = self.places.iter().filter(|(o, q)| *o != id && match (bbox_of(p), bbox_of(q)) { (Some(a), Some(b)) => b[0] <= a[0] && b[1] <= a[1] && b[2] >= a[2] && b[3] >= a[3], _ => false }).map(|(o, _)| o).collect();
+            for o in &inside { links.push(link("related", &dir, &format!("places/{o}/catalog.json"), Some(&format!("A wider window that holds this one: {}", self.places[*o]["title"].as_str().unwrap_or(o))))); }
             for (path, c) in &self.colls { for (iid, i) in &c.items {
                 if i["properties"]["esim:place"].as_str() == Some(id) { links.push(link("item", &dir, &format!("{}/{iid}.json", i["properties"]["esim:dir"].as_str().unwrap_or("")), Some(&format!("{path}: {}", i["properties"]["title"].as_str().unwrap_or(""))))); }
             } }
             put(&format!("{dir}/catalog.json"), &json!({ "type": "Catalog", "stac_version": STAC, "id": format!("place-{id}"), "title": p["title"],
-                "description": format!("Everything held for {}, across planes.", p["title"].as_str().unwrap_or(id)), "esim:bbox": p["bbox"], "links": links }))?;
-            place_links.push(link("child", "places", &format!("{dir}/catalog.json"), p["title"].as_str()));
+                "description": format!("Everything held for {}, across planes.", p["title"].as_str().unwrap_or(id)), "esim:bbox": p["bbox"],
+                "esim:within": within, "esim:regions": self.above(&within), "esim:inside": inside, "links": links }))?;
+            if within.is_empty() { place_links.push(link("child", "places", &format!("{dir}/catalog.json"), p["title"].as_str())); }
+        }
+        // a region gathers the regions and places that say they lie within it
+        for (id, r) in &self.regions {
+            let dir = format!("places/regions/{id}");
+            let within = strs(&r["within"]);
+            let up = within.first().map(|w| format!("places/regions/{w}/catalog.json")).unwrap_or("places/catalog.json".into());
+            let mut links = vec![link("root", &dir, "catalog.json", None), link("parent", &dir, &up, None)];
+            for w in within.iter().skip(1) { links.push(link("related", &dir, &format!("places/regions/{w}/catalog.json"), self.regions[w]["title"].as_str())); }
+            for (o, q) in &self.regions { if strs(&q["within"]).contains(id) { links.push(link("child", &dir, &format!("places/regions/{o}/catalog.json"), q["title"].as_str())); } }
+            let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+            for (o, p) in &self.places {
+                let w = strs(&p["within"]);
+                if w.contains(id) { links.push(link("child", &dir, &format!("places/{o}/catalog.json"), p["title"].as_str())); }
+                if self.above(&w).contains(id) { if let Some(x) = bbox_of(p) { b = [b[0].min(x[0]), b[1].min(x[1]), b[2].max(x[2]), b[3].max(x[3])]; } }
+            }
+            put(&format!("{dir}/catalog.json"), &json!({ "type": "Catalog", "stac_version": STAC, "id": format!("region-{id}"), "title": r["title"],
+                "description": format!("{}: the regions and places held that lie within it. A {} region ({}).", r["title"].as_str().unwrap_or(id), r["scheme"].as_str().unwrap_or(""), r["rank"].as_str().unwrap_or("")),
+                "esim:rank": r["rank"], "esim:scheme": r["scheme"], "esim:code": r["code"], "esim:aliases": r["aliases"], "esim:within": within,
+                "esim:bbox": if b[0] == f64::MAX { Value::Null } else { json!(b) }, "links": links }))?;
+            if within.is_empty() { place_links.push(link("child", "places", &format!("{dir}/catalog.json"), r["title"].as_str())); }
         }
         if !self.places.is_empty() {
-            put("places/catalog.json", &json!({ "type": "Catalog", "stac_version": STAC, "id": "places", "title": "Places", "description": "Named windows on the ground. A product made for a place carries the place's name in its address.", "links": place_links }))?;
+            put("places/catalog.json", &json!({ "type": "Catalog", "stac_version": STAC, "id": "places", "title": "Places", "description": "Named windows on the ground, reached through the regions they lie within, widest region first. A product made for a place carries the place's name in its address. Every place in one file: places.json; every region: regions.json.", "links": place_links }))?;
             put("places/places.json", &json!(self.places))?;
+            put("places/regions.json", &json!(self.regions))?;
             root_links.push(link("child", "", "places/catalog.json", Some("Places")));
         }
-        put("catalog.json", &json!({ "type": "Catalog", "stac_version": STAC, "id": "esimv1-data", "title": "esimv1 data",
+        put("catalog.json", &json!({ "type": "Catalog", "stac_version": STAC, "id": "esimv1-data", "title": "Terrestrial simulation data warehouse",
             "description": "Small data products made from open sources for whole-system simulations: building outlines with heights, roads, reference tables, records of events. Each product has a fixed address, a stated source and terms, and a checksum.",
             "esim:collections": self.colls.keys().collect::<Vec<_>>(), "esim:updated": today(), "links": root_links }))?;
         // the one-file 3D reader the page links each buildings product to
         store.put("view/massing.html", include_str!("../examples/massing.html").as_bytes(), "text/html; charset=utf-8")?;
         // the picture of the Earth the page's globe wears: NASA's Blue Marble, public domain
         store.put("view/earth.jpg", include_bytes!("page/earth.jpg"), "image/jpeg")?;
+        // questions about the store, and what it might become
+        store.put("faq.html", include_str!("page/faq.html").as_bytes(), "text/html; charset=utf-8")?;
         store.put("index.html", crate::page::render(self).as_bytes(), "text/html; charset=utf-8")
     }
 
@@ -279,5 +356,26 @@ mod tests {
         assert_eq!(sha, sha256_hex(b"hello"));
         assert_eq!(back.latest("buildings/osm", "p", None).unwrap()["id"], "p-2026-11-27");
         std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+    fn region(rank: &str, scheme: &str, within: &[&str]) -> Value { json!({ "title": "x", "rank": rank, "scheme": scheme, "within": within }) }
+    #[test]
+    fn a_place_is_within_everything_above_its_regions_narrowest_first() {
+        let mut c = Catalog::default();
+        let regions: BTreeMap<String, Value> = [("na", region("major", "colloquial", &[])), ("us", region("country", "formal", &["na"])), ("us-ca", region("area", "formal", &["us"])),
+            ("bay", region("area", "colloquial", &["us-ca"])), ("us-ca-marin", region("subarea", "formal", &["us-ca"]))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        c.take_places(&BTreeMap::new(), (BTreeMap::new(), regions)).unwrap();
+        assert_eq!(c.above(&["us-ca-marin".into(), "bay".into()]), ["us-ca-marin", "us-ca", "bay", "us", "na"]);
+    }
+    #[test]
+    fn a_region_within_itself_or_within_nothing_known_is_refused() {
+        let ring: BTreeMap<String, Value> = [("a", region("area", "formal", &["b"])), ("b", region("area", "formal", &["a"]))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        assert!(Catalog::default().take_places(&BTreeMap::new(), (BTreeMap::new(), ring)).is_err());
+        let lost: BTreeMap<String, Value> = [("a", region("area", "formal", &["nowhere"]))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        assert!(Catalog::default().take_places(&BTreeMap::new(), (BTreeMap::new(), lost)).is_err());
     }
 }

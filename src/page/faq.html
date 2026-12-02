@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions about the warehouse</title>
+<style>
+:root { --bg:#fbfbf9; --fg:#1c1d1f; --dim:#63666c; --line:#dcdcd6; --accent:#0b6e75; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141517; --fg:#e7e7e3; --dim:#9a9da3; --line:#2c2e33; --accent:#5cc4cb; } }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width:700px; margin:0 auto; padding:28px 16px 64px; }
+h1 { font-size:22px; margin:0 0 4px; font-weight:600; }
+h2 { font-size:14px; margin:40px 0 4px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--accent); }
+h3 { font-size:16px; margin:22px 0 4px; font-weight:600; }
+p, li { max-width:68ch; } p { margin:6px 0; } ul { padding-left:20px; margin:6px 0; }
+.dim { color:var(--dim); font-size:13px; }
+a { color:var(--accent); }
+code { font:13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style></head><body><main>
+<h1>Questions about the warehouse</h1>
+<p class="dim"><a href="./">Back to the catalogue</a>. Written 2 December 2026. The second half of this page is speculation and is marked as such.</p>
+
+<h2>What it is</h2>
+
+<h3>What is this?</h3>
+<p>A store of small data products for simulating places: building outlines with heights, roads, shorelines, streams, elevation, vegetation, reference tables. Each product is made for one named place, sits at a fixed address, states its source and terms, and carries a checksum. The whole store is static files in a <a href="https://stacspec.org/">STAC</a> catalogue, so it can be read with a browser, with <code>curl</code>, or with any STAC tool.</p>
+
+<h3>Most of this is public data already. Why copy pieces of it?</h3>
+<p>For a cut of OpenStreetMap, the data itself is not the value. Anyone can ask OpenStreetMap for the same window. What a copy here adds is narrower:</p>
+<ul>
+<li><b>A fixed answer.</b> OpenStreetMap changes daily, and its public query servers do not all hold the same day's map. A simulation that fetched its roads last month cannot be rerun on the same roads unless someone kept them. A product here is dated and never changed.</li>
+<li><b>One small file.</b> No query language, no account, no rate limit, and no geospatial toolchain to cut a window out of a continent.</li>
+<li><b>One shape.</b> Buildings from a city survey, from OpenStreetMap and from Microsoft's estimates arrive with the same fields.</li>
+<li><b>Terms that travel.</b> The licence and attribution are in the product's own record.</li>
+</ul>
+<p>Whether that is worth keeping a copy for ever is an open question. See "A cache more than an archive" below.</p>
+
+<h3>What is here that is not somewhere else?</h3>
+<p>The products that combine sources. The clearest case is <code>buildings/massing</code>: one height for every building outline, taken from a lidar survey where a city has one, then from the map's own tags, then from Microsoft's estimate, then from neighbours, with a note on each building saying which. We have not found that published per place elsewhere, though we have not made a full survey.</p>
+<p>The second is local datasets that a global catalogue does not carry: a city's lidar building heights, a county's vegetation map, a street tree inventory. They are public, but each sits behind its own portal in its own format.</p>
+
+<h3>How are places organised?</h3>
+<p>A product's address is by subject, then place. Places are also gathered under regions, from continents down to counties, and under the names people use, such as "Bay Area". Search reads those names. The addresses do not depend on them.</p>
+
+<h3>Can I ask for a place?</h3>
+<p>Yes, by proposing a change to <code>products.toml</code> in the <a href="https://github.com/anselm/esimv1-data">source repository</a>. The same tool can also be run to keep a store of your own.</p>
+
+<h2>Speculation and directions</h2>
+<p class="dim">Nothing below is built or promised. It is a list of what could be worth making, written to be argued with.</p>
+
+<h3>What other lightly prepared products could be useful?</h3>
+<ul>
+<li><b>Ground ready to simulate on.</b> Land elevation and sea floor joined into one surface with the gaps filled, on a stated grid, with slope alongside. For water: the same ground conditioned so that water runs downhill off it, with flow directions and catchments.</li>
+<li><b>Fuel for fire models.</b> Land cover translated into the standard fuel classes, canopy height, and the years since each patch last burned.</li>
+<li><b>Weather for a window and a period.</b> The hours of a reanalysis or forecast model over one place for one event, in one file. Also a list of notable days (a wind event, a heat wave, a storm) that a scenario can borrow.</li>
+<li><b>The record of an event.</b> Fire perimeters by day, satellite detections, damage inspections, river gauge readings, in one form per kind, for a named event.</li>
+<li><b>People by day and by night.</b> Residents and daytime occupants spread over buildings by floor area.</li>
+<li><b>Lifelines as networks.</b> Roads as a graph that can be routed, with bridges marked and what is known of each. Hospitals, fire stations, substations and fuel storage as points with their attributes.</li>
+<li><b>Coast.</b> Tide constants, sea level scenarios and a wave climate for a stretch of shore.</li>
+<li><b>Hazard layers in one form.</b> Shaking scenarios, liquefaction, flood depths, as published by the agencies, cut and described the same way.</li>
+<li><b>Living things.</b> Vegetation patches, tree inventories and species sightings summarised per cell.</li>
+<li><b>Parameter tables with their standing.</b> Fragility curves, fuel model constants, emission factors: each row marked as checked against its source or only recalled.</li>
+<li><b>A place as one bundle.</b> A single list of everything needed to simulate a place, with checksums, so a scenario names one thing.</li>
+</ul>
+
+<h3>What would make this different from the large catalogues?</h3>
+<p>The large open catalogues serve whole global datasets to people with cloud tooling. Regional extract services serve one source at a time. The gap we see is the step between them and a model: several subjects for one place, already cut, already in agreement with each other, small enough to fetch in a second, each value saying where it came from. That is a claim about a gap, not a measured one.</p>
+
+<h3>A cache more than an archive?</h3>
+<p>A direction under consideration is to treat plain cuts of public datasets as a read-through cache: made the first time someone asks for a window, kept while they are in use, and allowed to lapse. Combined products, deposited records and anything a published simulation run names would be kept permanently.</p>
+<p>The difficulty is that a lapsed cut cannot always be made again. OpenStreetMap as it stood on a past day is recoverable only from its full history files, which is heavy work. So a cut would need to be pinned for as long as any run cites it.</p>
+<p>It would also turn a set of static files into a service that does work on request, with the costs and the care for upstream servers that brings.</p>
+
+<h3>Other open directions</h3>
+<ul>
+<li>Working out a place's regions from boundary files, where they are now written by hand.</li>
+<li>Asking by point or by drawn window, where the page's search now reads only names.</li>
+<li>Showing change between two dates of the same product.</li>
+<li>Moving the store from its interim host to a public bucket address.</li>
+</ul>
+</main></body></html>
